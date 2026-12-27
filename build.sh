@@ -24,15 +24,13 @@ rootfs_dir="${output_dir}/rootfs"
 boot_dir="${output_dir}/boot"
 cache_dir="${current_dir}/cache"
 
-current_user="$(stat --format %U "${current_dir}"/.git)"
-
 ############################################################
 ### Begin figuring out configuration
 ############################################################
 GHRUNNER='off'
 THREADS=8
 EXTRA_PKGS='bash-completion htop'
-makehelp='make CROSS_COMPILE=/usr/bin/arm-none-eabi- ARCH=arm'                                         #FOR KERNEL VERSION >= 5.6 (via apt)
+CROSS_COMPILE=${CROSS_COMPILE:-/usr/bin/arm-linux-gnueabihf-}
 
 # start by reading command line arguments
 read_arguments "$@"
@@ -43,17 +41,24 @@ if [[ "${EUID}" != "0" ]] && [[ $GHRUNNER != 'on' ]]; then
 fi
 
 if [[ $GHRUNNER != 'on' ]]; then
+    current_user="$(stat --format %U "${current_dir}"/.git)"
     echo "### Will try to use apt to install prerequisites."
-    apt-get install build-essential bc libncurses5 dialog u-boot-tools git libncurses-dev lib32z1 lib32ncurses5-dev libmpc-dev libmpfr-dev libgmp3-dev flex bison debootstrap debian-archive-keyring qemu-user-static gcc-arm-none-eabi
+    apt-get install build-essential bc dialog u-boot-tools git libncurses-dev \
+        libelf-dev libssl-dev flex bison debootstrap debian-archive-keyring \
+        qemu-user-static kmod gcc-arm-linux-gnueabihf || exit 1
 fi
 
-# calculate dialog sizes
-exec 3>&1
-dsize=$(dialog --print-maxsize 2>&1 1>&3)
-exec 3>&-
-dsize=( $(echo "$dsize" | grep -o -E '[0-9]+') )
-DIALOG_HEIGHT=$((${dsize[0]} - 12))
-DIALOG_WIDTH=$((${dsize[1]} - 8))
+# A kernel-only runner needs no terminal. Preserve the interactive menus.
+if [[ $GHRUNNER == on && $BUILD_KERNEL == on && $BUILD_ROOTFS != on ]]; then
+    kernel_branch=${kernel_branch:-linux-6.12.y}
+else
+    exec 3>&1
+    dsize=$(dialog --print-maxsize 2>&1 1>&3)
+    exec 3>&-
+    mapfile -t dimensions < <(grep -oE '[0-9]+' <<< "$dsize")
+    DIALOG_HEIGHT=$((dimensions[0] - 12))
+    DIALOG_WIDTH=$((dimensions[1] - 8))
+fi
 
 
 # if command line has selected neither kernel nor rootfs we can assume, no selection was done and ask user
@@ -126,15 +131,9 @@ if [[ $BUILD_KERNEL == "on" ]] && [ -z "$kernel_branch" ]; then
         "6.3"  "Linux kernel 6.3" \
         "6.12" "Linux kernel 6.12 LTS - Trixie"
 
-    ############################################################
-    # Required gcc:
-    #  armada370-gcc464_glibc215_hard_armada-GPL.txz (included in git)    FOR KERNEL VERSION <= 5.6
-    #  gcc-arm-none-eabi (downloadable via apt)         FOR KERNEL VERSION >= 5.6
-    # check toolchain subfolder for these or install via apt
-    # Adjust makehelp to match path to your gcc:
-    ############################################################
+    # The legacy 4.18 target still needs the bundled Marvell toolchain.
     if [[ $selection == "4.18" ]]; then
-        makehelp='make CROSS_COMPILE=/opt/arm-marvell-linux-gnueabi/bin/arm-marvell-linux-gnueabi- ARCH=arm'   #FOR KERNEL VERSION <= 5.6 (via txz)
+        CROSS_COMPILE=/opt/arm-marvell-linux-gnueabi/bin/arm-marvell-linux-gnueabi-
         display_result "Warning" "You have selected Linux Kernel 4.18, this will be build with older armada370 gcc464 toolchain, make sure you have extracted the txz file available in toolchain folder to /opt/"
     fi
 
@@ -199,5 +198,9 @@ if [[ $BUILD_ROOTFS == "on" ]]; then
 fi
 BACKTITLE+=" | "${release}
 
-[[ $BUILD_KERNEL == "on" ]] && build_kernel
-[[ $BUILD_ROOTFS == "on" ]] && build_root_fs
+if [[ $BUILD_KERNEL == "on" ]]; then
+    build_kernel
+fi
+if [[ $BUILD_ROOTFS == "on" ]]; then
+    build_root_fs
+fi

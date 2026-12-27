@@ -1,18 +1,20 @@
 # WD My Cloud Gen 2 · Debian 13
 
 This fork targets the single-bay Marvell Armada 375 with factory U-Boot.
-The `debian-13` branch adds source validation and a manual Linux 6.12
-comparison on Jammy and Trixie toolchains. Linux 7.3 and hardware testing
-are planned. No installation image has been verified by this fork.
+The default toolchain is Debian Trixie with GCC 14.2 for ARM Linux.
+The manual kernel job builds Linux 6.12.123. The Jammy compiler remains
+available for regression checks. Linux 7.3 and device testing are separate
+milestones. No installation image has been verified by this fork.
 
 Run `python3 tests/validate.py` on Linux to check the current sources.
-See [Maintaining the fork](docs/UPSTREAM.md) for remotes, branch roles and
-upstream updates.
-See [Comparing the kernel builds](docs/BUILDER.md) for the local and GitHub-hosted builder checks.
+See [Building and checking the kernel](docs/BUILDER.md) for Docker and GitHub
+Actions, [Baseline assessment](docs/BASELINE.md) for the toolchain decision,
+and [Maintaining the fork](docs/UPSTREAM.md) for upstream updates.
 
 > **Upstream reference**
-> The original instructions below describe the inherited build scripts.
-> Review the boot target and access settings before using them.
+> The historical Jammy and installation instructions below describe Heisath's
+> project. Use the builder guide above for this branch. The kernel job retains
+> the upstream prebuilt ramdisk and does not create an installation image.
 
 ---
 

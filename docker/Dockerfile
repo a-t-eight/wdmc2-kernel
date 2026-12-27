@@ -1,20 +1,11 @@
-FROM docker.io/library/ubuntu:jammy AS builder
-
-ARG DEBIAN_FRONTEND=noninteractive
+FROM docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 RUN apt-get update && \
-    apt-get upgrade -y && \
-    apt-get install -y \
-        git build-essential vim \
-        bc dialog sudo \
-        libncurses5 libncurses-dev libmpc-dev \
-        libmpfr-dev libgmp3-dev \
-        lib32z1 lib32ncurses5-dev \
-        flex bison debootstrap debian-keyring debian-archive-keyring qemu-user-static \
-        u-boot-tools kmod gcc-arm-none-eabi && \
-    apt clean && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        bc bison build-essential ca-certificates cpio device-tree-compiler dialog \
+        flex gcc-arm-linux-gnueabihf git kmod libelf-dev libncurses-dev libssl-dev \
+        debootstrap debian-archive-keyring gpgv qemu-user-static wget \
+        u-boot-tools xz-utils && \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /build
-
-VOLUME /build

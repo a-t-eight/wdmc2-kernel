@@ -1,17 +1,38 @@
 #!/bin/sh
+# Build and test the toolchain. A work parent also requests a kernel build.
+set -eu
+cd "$(dirname "$0")/.."
+lane=${1:-trixie}
+case "$lane" in
+    trixie) recipe=docker/Dockerfile ;;
+    baseline) recipe=docker/Dockerfile.jammy ;;
+    *) echo "Usage: $0 [trixie|baseline] [WORK_PARENT]" >&2; exit 2 ;;
+esac
+test "$#" -le 2 || exit 2
+builder=wdmc2-builder
+docker buildx inspect "$builder" >/dev/null
+du -sk .
+docker exec "buildx_buildkit_${builder}0" du -sk /var/lib/buildkit
+df -Pk . /var/lib/docker
+# Allow 12 GiB for a cold toolchain build plus 5 GiB free.
+test "$(df -Pk /var/lib/docker | awk 'NR == 2 {print $4}')" -ge "$((17 * 1024 * 1024))"
+sha256sum "$recipe"
+docker buildx build --builder "$builder" --platform linux/amd64 \
+    --file "$recipe" --tag "wdmc2-builder:$lane" --load ./docker
 
-getenforce && SELINUX=':z'
-which podman && alias docker=podman
+docker run --rm -i --pull never --network none --read-only --cap-drop ALL \
+    --security-opt no-new-privileges --user 65534:65534 \
+    --tmpfs /build:rw,nosuid,nodev,size=16m,mode=1777 \
+    --tmpfs /tmp:rw,nosuid,nodev,size=16m,mode=1777 \
+    "wdmc2-builder:$lane" sh -s -- "$lane" < tests/builder-smoke.sh
 
-# docker rm mycloud-builder -f
-
-docker build \
-  -t localhost/mycloud-builder \
-  -f docker/Dockerfile
-
-docker run -it --rm \
-  --name mycloud-builder \
-  -v $(pwd):/build${SELINUX} \
-  --privileged \
-  --replace \
-  localhost/mycloud-builder
+if [ "$lane" = trixie ]; then
+    docker run --rm -i --pull never --read-only --cap-drop ALL \
+        --security-opt no-new-privileges --user 65534:65534 \
+        --tmpfs /build:rw,nosuid,nodev,size=256m,mode=1777 \
+        --tmpfs /tmp:rw,nosuid,nodev,size=64m,mode=1777 \
+        wdmc2-builder:trixie sh -s < tests/trixie-metadata.sh
+fi
+if [ "$#" -eq 2 ]; then
+    exec bash tests/build-kernel.sh "$lane" "$2"
+fi
