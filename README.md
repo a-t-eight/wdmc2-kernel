@@ -8,6 +8,7 @@ image has been verified by this fork.
 Run `python3 tests/validate.py` on Linux to check the current sources.
 See [Maintaining the fork](docs/UPSTREAM.md) for remotes, branch roles and
 upstream updates.
+See [Testing the upstream toolchain](docs/BUILDER.md) for the local and GitHub-hosted builder checks.
 
 > **Upstream reference**
 > The original instructions below describe the inherited build scripts.
