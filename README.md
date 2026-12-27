@@ -2,9 +2,10 @@
 
 This fork targets the single-bay Marvell Armada 375 with factory U-Boot.
 The default toolchain is Debian Trixie with GCC 14.2 for ARM Linux.
-The manual kernel job builds Linux 6.12.123. The Jammy compiler remains
-available for regression checks. Linux 7.3 and device testing are separate
-milestones. No installation image has been verified by this fork.
+The manual kernel workflow builds Linux 6.12.123 (primary) and 7.3.11
+(candidate) in separate jobs. Jammy remains available for 6.12 regression
+checks. These are kernel tests. The inherited ramdisk still uses the old LED
+names and can try internal partitions. Do not use these archives as installers.
 
 Run `python3 tests/validate.py` on Linux to check the current sources.
 See [Building and checking the kernel](docs/BUILDER.md) for Docker and GitHub

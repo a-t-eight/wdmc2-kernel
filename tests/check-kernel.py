@@ -62,7 +62,8 @@ def verify_modules(out, version):
 
 
 def main(work, version):
-    tree = work / "cache/linux-6.12.y"
+    series = version.rsplit(".", 1)[0]
+    tree = work / f"cache/linux-{series}.y"
     out = work / "output"
     arm = tree / "arch/arm/boot"
     require((tree / "include/config/kernel.release").read_text().strip() == version,

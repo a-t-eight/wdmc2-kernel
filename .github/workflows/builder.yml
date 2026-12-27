@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       kernel:
-        description: Compile and verify the pinned Linux 6.12 kernel
+        description: Compile and verify Linux 6.12 and 7.3 on separate runners
         type: boolean
         default: false
       compare:
-        description: Also build the optional Jammy regression reference
+        description: Also build the optional Jammy reference (6.12 only)
         type: boolean
         default: false
 
@@ -27,7 +27,12 @@ jobs:
       fail-fast: false
       matrix:
         lane: ${{ fromJSON(inputs.compare && '["trixie","baseline"]' || '["trixie"]') }}
+        series: ${{ fromJSON(inputs.kernel && '["6.12","7.3"]' || '["6.12"]') }}
+        exclude:
+          - lane: baseline
+            series: '7.3'
     env:
+      SERIES: ${{ matrix.series }}
       LANE: ${{ matrix.lane }}
       RECIPE: ${{ matrix.lane == 'trixie' && 'docker/Dockerfile' || 'docker/Dockerfile.jammy' }}
       CACHE_SCOPE: ${{ matrix.lane == 'trixie' && 'wdmc2-trixie-amd64' || 'wdmc2-builder-amd64' }}
@@ -70,7 +75,8 @@ jobs:
           load: true
           push: false
           cache-from: type=gha,scope=${{ env.CACHE_SCOPE }}
-          cache-to: type=gha,scope=${{ env.CACHE_SCOPE }},mode=max
+          # Both Trixie jobs use the same toolchain. Only one writes the cache.
+          cache-to: ${{ matrix.series == '6.12' && format('type=gha,scope={0},mode=max', env.CACHE_SCOPE) || '' }}
 
       - name: Test the loaded builder without network or host mounts
         run: |
@@ -92,7 +98,7 @@ jobs:
 
       - name: Compile Linux and check the boot and modules archives
         if: inputs.kernel
-        run: bash tests/build-kernel.sh "$LANE" "$RUNNER_TEMP/wdmc2"
+        run: bash tests/build-kernel.sh "$LANE" "$RUNNER_TEMP/wdmc2" "$SERIES"
 
       - name: Check remaining disk space
         if: always()
