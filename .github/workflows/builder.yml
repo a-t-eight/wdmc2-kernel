@@ -4,7 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       kernel:
-        description: Compile and verify the pinned Linux 6.12 kernel on both toolchains
+        description: Compile and verify the pinned Linux 6.12 kernel
+        type: boolean
+        default: false
+      compare:
+        description: Also build the optional Jammy regression reference
         type: boolean
         default: false
 
@@ -22,16 +26,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - lane: baseline
-            recipe: docker/Dockerfile
-            cache: wdmc2-builder-amd64
-          - lane: trixie
-            recipe: docker/Dockerfile.trixie
-            cache: wdmc2-trixie-amd64
+        lane: ${{ fromJSON(inputs.compare && '["trixie","baseline"]' || '["trixie"]') }}
     env:
       LANE: ${{ matrix.lane }}
-      RECIPE: ${{ matrix.recipe }}
+      RECIPE: ${{ matrix.lane == 'trixie' && 'docker/Dockerfile' || 'docker/Dockerfile.jammy' }}
+      CACHE_SCOPE: ${{ matrix.lane == 'trixie' && 'wdmc2-trixie-amd64' || 'wdmc2-builder-amd64' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,13 +64,13 @@ jobs:
         with:
           builder: ${{ steps.buildx.outputs.name }}
           context: ./docker
-          file: ${{ matrix.recipe }}
+          file: ${{ env.RECIPE }}
           platforms: linux/amd64
           tags: wdmc2-builder:${{ matrix.lane }}
           load: true
           push: false
-          cache-from: type=gha,scope=${{ matrix.cache }}
-          cache-to: type=gha,scope=${{ matrix.cache }},mode=max
+          cache-from: type=gha,scope=${{ env.CACHE_SCOPE }}
+          cache-to: type=gha,scope=${{ env.CACHE_SCOPE }},mode=max
 
       - name: Test the loaded builder without network or host mounts
         run: |

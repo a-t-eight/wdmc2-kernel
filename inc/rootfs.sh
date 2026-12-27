@@ -139,7 +139,10 @@ EOF
         cp "${boot_dir}"/uRamdisk "${rootfs_dir}"/boot/
         cp "${boot_dir}"/uImage-$kernel_version "${rootfs_dir}"/boot/
         cp "${boot_dir}"/uImage-$kernel_version "${rootfs_dir}"/boot/uImage
-        cp -R "${output_dir}"/lib/* "${rootfs_dir}"/lib/
+        # Install only the matching kernel's modules from a shared output tree.
+        mkdir -p "$rootfs_dir/lib/modules"
+        cp -a "$output_dir/lib/modules/$module_release" "$rootfs_dir/lib/modules/" || \
+            exit_with_error "Failed to install modules for $module_release"
     fi
 
     cp build_initramfs.sh "${rootfs_dir}"/root/

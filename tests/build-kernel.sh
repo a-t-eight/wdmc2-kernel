@@ -1,9 +1,9 @@
 #!/bin/bash
-# Host-side harness. Give the inherited --ghrunner cleanup an isolated checkout.
+# Host-side harness. Build each toolchain in a fresh, isolated directory.
 set -euo pipefail
 case ${1:-} in
-    baseline) cross=arm-none-eabi ;;
-    trixie) cross=arm-linux-gnueabihf ;;
+    baseline) compiler=(-e CROSS_COMPILE=/usr/bin/arm-none-eabi-) ;;
+    trixie) compiler=() ;;
     *) echo "Usage: $0 baseline|trixie WORK_PARENT" >&2; exit 2 ;;
 esac
 lane=$1
@@ -25,19 +25,21 @@ if [[ ! -e $parent/$archive ]]; then
     mv "$parent/$archive.part" "$parent/$archive"
 fi
 (cd "$parent" && echo "$digest  $archive" | sha256sum -c -)
-mkdir -p "$work"/{.git,config,cache/linux-6.12.y}
-cp -R build.sh inc dts patches prebuilt "$work/"
+mkdir -p "$work"/{config,cache/linux-6.12.y}
+cp -R build.sh inc dts prebuilt "$work/"
 cp config/linux-6.12.y.config "$work/config/"
 tar -xJf "$parent/$archive" --strip-components=1 -C "$work/cache/linux-6.12.y"
 test -s "$work/cache/linux-6.12.y/arch/arm/boot/dts/marvell/armada-375.dtsi"
-if [[ $lane == trixie ]]; then
-    # Only change the compiler prefix in the disposable copy.
-    grep -q '^makehelp=.*CROSS_COMPILE=/usr/bin/arm-none-eabi- ' "$work/build.sh"
-    sed -i '/^makehelp=/s|/usr/bin/arm-none-eabi-|/usr/bin/arm-linux-gnueabihf-|' "$work/build.sh"
+if [[ $lane == baseline ]]; then
+    # Linux 6.12.123 unconditionally passes this flag. Jammy's bare-metal ld
+    # ignores it. Only adjust the pinned, disposable Jammy tree.
+    arm_makefile=$work/cache/linux-6.12.y/arch/arm/Makefile
+    grep -qx 'LDFLAGS_vmlinux[[:space:]]*:= --no-undefined -X --pic-veneer -z norelro' "$arm_makefile"
+    sed -i '/^LDFLAGS_vmlinux[[:space:]]*:= /s/ -z norelro$//' "$arm_makefile"
 fi
 (
     cd "$work"
-    sha256sum build.sh inc/kernel.sh config/linux-6.12.y.config dts/*.dts prebuilt/uRamdisk
+    sha256sum build.sh inc/kernel.sh cache/linux-6.12.y/arch/arm/Makefile config/linux-6.12.y.config dts/*.dts prebuilt/uRamdisk
 )
 docker run --pull never --rm --network none --read-only --cap-drop ALL \
     --user "$(id -u):$(id -g)" --security-opt no-new-privileges \
@@ -46,11 +48,9 @@ docker run --pull never --rm --network none --read-only --cap-drop ALL \
     -e LC_ALL=C -e TERM=xterm -e TZ=UTC -e SOURCE_DATE_EPOCH=1797684376 \
     -e KBUILD_BUILD_TIMESTAMP='Sat Dec 19 12:46:16 UTC 2026' \
     -e KBUILD_BUILD_USER=wdmc2 -e KBUILD_BUILD_HOST=builder -e KBUILD_BUILD_VERSION=1 \
-    "wdmc2-builder:$lane" bash -ec '
-        # Resolve new stable-series options without interactive Kconfig prompts.
-        make -C cache/linux-6.12.y ARCH=arm CROSS_COMPILE="/usr/bin/$1-" \
-            KCONFIG_CONFIG=/build/config/linux-6.12.y.config olddefconfig
-        ./build.sh --ghrunner --kernel --kernelbranch linux-6.12.y
+    "${compiler[@]}" "wdmc2-builder:$lane" bash -ec '
+        umask 022
+        ./build.sh --ghrunner --kernel
         dtb=cache/linux-6.12.y/arch/arm/boot/dts/marvell/armada-375-wdmc-gen2.dtb
         bus=/soc/internal-regs
         for node in sata@a0000 usb@54000 usb@58000 ethernet@f0000 ethernet@f0000/ethernet-port@0 spi@10600; do
@@ -59,9 +59,9 @@ docker run --pull never --rm --network none --read-only --cap-drop ALL \
         test "$(fdtget "$dtb" "$bus/sata@a0000" nr-ports)" = 1
         test "$(fdtget "$dtb" "$bus/spi@10600/spi-flash@0" spi-max-frequency)" = 108000000
         echo "Compiled Armada 375 board checks passed"
-    ' bash "$cross" > "$work/build.log" 2>&1 || { tail -60 "$work/build.log"; exit 1; }
-# Upstream exits 0 even when a make invocation failed.
-if grep -E '(^make(\[[0-9]+\])?: \*\*\*|fatal error:|: error:|Error in reading or end of file)' "$work/build.log"; then
+    ' > "$work/build.log" 2>&1 || { tail -60 "$work/build.log"; exit 1; }
+# Treat known warning regressions as failures, even after a successful build.
+if grep -E '(^make(\[[0-9]+\])?: \*\*\*|fatal error:|: error:|Error in reading or end of file|norelro ignored|cannot remove .*/(source|build))' "$work/build.log"; then
     exit 1
 fi
 tail -15 "$work/build.log"

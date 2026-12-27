@@ -7,9 +7,12 @@ export SOURCE_DATE_EPOCH=1700000000
 test "$PWD" = /build
 cd "$(mktemp -d /build/probe.XXXXXXXX)"
 test "$(dpkg --print-architecture)" = amd64
-case ${1:-baseline} in
+case ${1:-trixie} in
     baseline) target=arm-none-eabi ;;
-    trixie) target=arm-linux-gnueabihf ;;
+    trixie)
+        target=arm-linux-gnueabihf
+        test "$("$target-gcc" -dumpfullversion)" = 14.2.0
+        ;;
     *) exit 2 ;;
 esac
 test "$("$target-gcc" -dumpmachine)" = "$target"
