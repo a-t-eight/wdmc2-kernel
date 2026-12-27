@@ -1,0 +1,40 @@
+#!/bin/sh
+# Run inside the builder with a disposable, writable /build.
+set -eu
+export LC_ALL=C
+export SOURCE_DATE_EPOCH=1700000000
+
+test "$PWD" = /build
+cd "$(mktemp -d /build/probe.XXXXXXXX)"
+test "$(dpkg --print-architecture)" = amd64
+test "$(arm-none-eabi-gcc -dumpmachine)" = arm-none-eabi
+arm-none-eabi-gcc --version
+mkimage -V
+debootstrap --version
+qemu-arm-static --version
+dpkg-query -W gcc-arm-none-eabi binutils-arm-none-eabi u-boot-tools \
+    debootstrap debian-archive-keyring qemu-user-static make
+dpkg-query -W -f='${binary:Package} ${Version}\n' > packages.txt
+sha256sum packages.txt
+
+# Compile and link a small freestanding ARMv7-A probe. Never execute it.
+cat > probe.c <<'EOF'
+unsigned probe(unsigned value) {
+    return value + 1;
+}
+EOF
+arm-none-eabi-gcc -mcpu=cortex-a9 -marm -O2 -ffreestanding -nostdlib \
+    -Wl,-Ttext=0x8000,-e,probe -o probe.elf probe.c
+arm-none-eabi-readelf -h -A probe.elf > probe.info
+grep -E 'Machine:[[:space:]]+ARM$' probe.info
+grep -E 'Tag_CPU_arch: v7$' probe.info
+arm-none-eabi-objcopy -O binary probe.elf probe.bin
+test -s probe.bin
+
+# Exercise legacy U-Boot packaging with synthetic data only.
+mkimage -A arm -O linux -T kernel -C none -a 0x8000 -e 0x8000 \
+    -n 'WD toolchain probe' -d probe.bin probe.uImage
+dumpimage -T kernel -p 0 -o extracted.bin probe.uImage
+cmp probe.bin extracted.bin
+sha256sum probe.bin probe.uImage
+echo 'ARMv7 compilation and legacy U-Boot round trip passed'
