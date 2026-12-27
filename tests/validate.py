@@ -20,12 +20,13 @@ GPIOLIB GPIO_MVEBU INPUT
 def check_shell():
     scripts = {
         "bash": (
-            "build.sh", "build_initramfs.sh", "inc/helpers.sh", "inc/kernel.sh",
+            "build.sh", "build_initramfs.sh", "tests/build-kernel.sh", "inc/helpers.sh", "inc/kernel.sh",
             "inc/rootfs.sh", "tweaks/usr/lib/armbian/armbian-ramlog",
             "tweaks/usr/lib/armbian/armbian-zram-config",
         ),
         "sh": (
-            "docker/builder.sh", "tweaks/etc/rc.local",
+            "docker/builder.sh", "tests/builder-smoke.sh", "tests/trixie-metadata.sh",
+            "tweaks/etc/rc.local",
             "tweaks/etc/cron.daily/armbian-ram-logging",
         ),
     }

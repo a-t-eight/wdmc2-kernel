@@ -1,14 +1,14 @@
 # WD My Cloud Gen 2 · Debian 13
 
 This fork targets the single-bay Marvell Armada 375 with factory U-Boot.
-The `debian-13` branch currently adds source validation to the upstream code.
-Linux 6.12 and 7.3 builds and hardware testing are planned. No installation
-image has been verified by this fork.
+The `debian-13` branch adds source validation and a manual Linux 6.12
+comparison on Jammy and Trixie toolchains. Linux 7.3 and hardware testing
+are planned. No installation image has been verified by this fork.
 
 Run `python3 tests/validate.py` on Linux to check the current sources.
 See [Maintaining the fork](docs/UPSTREAM.md) for remotes, branch roles and
 upstream updates.
-See [Testing the upstream toolchain](docs/BUILDER.md) for the local and GitHub-hosted builder checks.
+See [Comparing the kernel builds](docs/BUILDER.md) for the local and GitHub-hosted builder checks.
 
 > **Upstream reference**
 > The original instructions below describe the inherited build scripts.

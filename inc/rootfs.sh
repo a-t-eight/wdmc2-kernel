@@ -10,11 +10,13 @@ build_root_fs()
     includes="bash,ccache,locales,git,ca-certificates,debhelper,rsync,python3,systemd,systemd-timesyncd,init,udev,kmod,busybox-static,ethtool,dirmngr,hdparm,ifupdown,iproute2,iputils-ping,logrotate,net-tools,nftables,powermgmt-base,procps,rename,resolvconf,rsyslog,ssh,sysstat,update-inetd,isc-dhcp-client,isc-dhcp-common,vim,dialog,apt-utils,nano,keyboard-configuration,console-setup,linux-base,cpio,u-boot-tools,bc,dbus"
     mirror_addr="https://deb.debian.org/debian/"
 
+    local -a verification=()
+    local rootfs_cache="${cache_dir}/${release}-rootfs-cache.tar.gz"
     if [ "${release}" == "trixie" ]; then
-        kludge="--no-check-gpg"
+        verification=(--force-check-sig --keyring=/usr/share/keyrings/debian-archive-keyring.gpg)
+        # Never reuse an older Trixie cache created without signature checks.
+        rootfs_cache="${cache_dir}/${release}-verified-v1-rootfs-cache.tar.gz"
         includes="$includes,e2fsck-static"
-        # wget https://deb.debian.org/debian/dists/trixie/Release.gpg -qO /tmp/debian-release.gpg \
-        # kludge="--keyring=/tmp/debian-release.gpg"
     fi
 
     # cleanup old
@@ -27,9 +29,9 @@ build_root_fs()
     echo "### Creating build chroot: $release/$arch"
 
     rootfs_cache_valid='no';
-    if [ -f "${cache_dir}"/"${release}"-rootfs-cache.tar.gz ]; then
+    if [ -f "${rootfs_cache}" ]; then
         cd "${rootfs_dir}"
-        tar -xzf "${cache_dir}"/"${release}"-rootfs-cache.tar.gz
+        tar -xzf "${rootfs_cache}"
         cd "${current_dir}"
 
         . "${rootfs_dir}"/root/.debootstrap-info
@@ -48,7 +50,7 @@ build_root_fs()
     if [[ ${rootfs_cache_valid} == 'no' ]]; then
         echo "### Creating new rootfs"
 
-        debootstrap ${kludge} --variant=minbase --arch="${arch}" --foreign --components="${components}" --include="${includes}" "${release}" "${rootfs_dir}" "${mirror_addr}"
+        debootstrap "${verification[@]}" --variant=minbase --arch="${arch}" --foreign --components="${components}" --include="${includes}" "${release}" "${rootfs_dir}" "${mirror_addr}"
         [[ $? -ne 0 || ! -f "${rootfs_dir}"/debootstrap/debootstrap ]] && exit_with_error "### Create chroot first stage failed"
 
         echo "### First stage completed"
@@ -74,7 +76,7 @@ dbs_components=${components}
 dbs_includes=${includes}
 EOF
         cd "${rootfs_dir}"
-        tar -czf "${cache_dir}"/"${release}"-rootfs-cache.tar.gz .
+        tar -czf "${rootfs_cache}" .
         cd "${current_dir}"
     fi
 

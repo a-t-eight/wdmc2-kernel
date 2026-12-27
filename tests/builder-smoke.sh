@@ -7,12 +7,17 @@ export SOURCE_DATE_EPOCH=1700000000
 test "$PWD" = /build
 cd "$(mktemp -d /build/probe.XXXXXXXX)"
 test "$(dpkg --print-architecture)" = amd64
-test "$(arm-none-eabi-gcc -dumpmachine)" = arm-none-eabi
-arm-none-eabi-gcc --version
+case ${1:-baseline} in
+    baseline) target=arm-none-eabi ;;
+    trixie) target=arm-linux-gnueabihf ;;
+    *) exit 2 ;;
+esac
+test "$("$target-gcc" -dumpmachine)" = "$target"
+"$target-gcc" --version
 mkimage -V
 debootstrap --version
 qemu-arm-static --version
-dpkg-query -W gcc-arm-none-eabi binutils-arm-none-eabi u-boot-tools \
+dpkg-query -W "gcc-$target" "binutils-$target" u-boot-tools \
     debootstrap debian-archive-keyring qemu-user-static make
 dpkg-query -W -f='${binary:Package} ${Version}\n' > packages.txt
 sha256sum packages.txt
@@ -23,12 +28,12 @@ unsigned probe(unsigned value) {
     return value + 1;
 }
 EOF
-arm-none-eabi-gcc -mcpu=cortex-a9 -marm -O2 -ffreestanding -nostdlib \
-    -Wl,-Ttext=0x8000,-e,probe -o probe.elf probe.c
-arm-none-eabi-readelf -h -A probe.elf > probe.info
+"$target-gcc" -static -mcpu=cortex-a9 -marm -O2 -ffreestanding -nostdlib \
+    -Wl,--build-id=none,-Ttext=0x8000,-e,probe -o probe.elf probe.c
+"$target-readelf" -h -A probe.elf > probe.info
 grep -E 'Machine:[[:space:]]+ARM$' probe.info
 grep -E 'Tag_CPU_arch: v7$' probe.info
-arm-none-eabi-objcopy -O binary probe.elf probe.bin
+"$target-objcopy" -O binary probe.elf probe.bin
 test -s probe.bin
 
 # Exercise legacy U-Boot packaging with synthetic data only.

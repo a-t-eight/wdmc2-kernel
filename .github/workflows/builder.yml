@@ -1,6 +1,12 @@
 name: WD builder smoke test
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      kernel:
+        description: Compile and verify the pinned Linux 6.12 kernel on both toolchains
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -12,7 +18,20 @@ jobs:
   builder:
     if: github.ref == 'refs/heads/debian-13'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: baseline
+            recipe: docker/Dockerfile
+            cache: wdmc2-builder-amd64
+          - lane: trixie
+            recipe: docker/Dockerfile.trixie
+            cache: wdmc2-trixie-amd64
+    env:
+      LANE: ${{ matrix.lane }}
+      RECIPE: ${{ matrix.recipe }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,7 +43,7 @@ jobs:
           df -Pk . /var/lib/docker
           # Budget 12 GiB for BuildKit, packages and image export plus a 5 GiB reserve.
           test "$(df -Pk /var/lib/docker | awk 'NR == 2 {print $4}')" -ge "$((17 * 1024 * 1024))"
-          sha256sum docker/Dockerfile
+          sha256sum "$RECIPE"
           docker version --format '{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}'
 
       - id: buildx
@@ -46,22 +65,35 @@ jobs:
         with:
           builder: ${{ steps.buildx.outputs.name }}
           context: ./docker
-          file: ./docker/Dockerfile
+          file: ${{ matrix.recipe }}
           platforms: linux/amd64
-          tags: wdmc2-builder:baseline
+          tags: wdmc2-builder:${{ matrix.lane }}
           load: true
           push: false
-          cache-from: type=gha,scope=wdmc2-builder-amd64
-          cache-to: type=gha,scope=wdmc2-builder-amd64,mode=max
+          cache-from: type=gha,scope=${{ matrix.cache }}
+          cache-to: type=gha,scope=${{ matrix.cache }},mode=max
 
       - name: Test the loaded builder without network or host mounts
         run: |
-          docker image inspect wdmc2-builder:baseline --format '{{.Id}} {{.Architecture}} {{.Size}}'
-          docker run --rm -i --network none --read-only --cap-drop ALL \
+          docker image inspect "wdmc2-builder:$LANE" --format '{{.Id}} {{.Architecture}} {{.Size}}'
+          docker run --rm -i --pull never --network none --read-only --cap-drop ALL \
             --security-opt no-new-privileges --user 65534:65534 \
             --tmpfs /build:rw,nosuid,nodev,size=16m,mode=1777 \
             --tmpfs /tmp:rw,nosuid,nodev,size=16m,mode=1777 \
-            wdmc2-builder:baseline sh -s < tests/builder-smoke.sh
+            "wdmc2-builder:$LANE" sh -s -- "$LANE" < tests/builder-smoke.sh
+
+      - name: Verify signed Trixie armhf package metadata
+        if: matrix.lane == 'trixie'
+        run: |
+          docker run --rm -i --pull never --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --user 65534:65534 \
+            --tmpfs /build:rw,nosuid,nodev,size=256m,mode=1777 \
+            --tmpfs /tmp:rw,nosuid,nodev,size=64m,mode=1777 \
+            wdmc2-builder:trixie sh -s < tests/trixie-metadata.sh
+
+      - name: Compile Linux and check the boot and modules archives
+        if: inputs.kernel
+        run: bash tests/build-kernel.sh "$LANE" "$RUNNER_TEMP/wdmc2"
 
       - name: Check remaining disk space
         if: always()
