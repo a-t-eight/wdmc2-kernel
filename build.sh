@@ -129,7 +129,8 @@ if [[ $BUILD_KERNEL == "on" ]] && [ -z "$kernel_branch" ]; then
         "5.15" "Linux kernel 5.15 LTS" \
         "6.1"  "Linux kernel 6.1  LTS - Bookworm" \
         "6.3"  "Linux kernel 6.3" \
-        "6.12" "Linux kernel 6.12 LTS - Trixie"
+        "6.12" "Linux kernel 6.12 LTS - Trixie" \
+        "7.3"  "Linux kernel 7.3 LTS"
 
     # The legacy 4.18 target still needs the bundled Marvell toolchain.
     if [[ $selection == "4.18" ]]; then

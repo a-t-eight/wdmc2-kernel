@@ -108,10 +108,14 @@ wd_set_mac(){
 }
 
 wd_set_led(){
-  led_color=\${1:-green}
-  echo none > /sys/class/leds/system-blue/trigger
-  echo ide-disk > /sys/class/leds/system-red/trigger
-  echo default-on > /sys/class/leds/system-\${led_color}/trigger
+  echo disk-activity > /sys/class/leds/red:sys/trigger
+  if [ "\${1:-green}" = blue ]; then
+    echo none > /sys/class/leds/green:sys/trigger
+    echo default-on > /sys/class/leds/blue:hdd/trigger
+  else
+    echo none > /sys/class/leds/blue:hdd/trigger
+    echo default-on > /sys/class/leds/green:sys/trigger
+  fi
 }
 
 init_mount(){

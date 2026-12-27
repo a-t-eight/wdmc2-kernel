@@ -13,7 +13,8 @@ BLK_DEV_INITRD RD_GZIP DEVTMPFS SCSI BLK_DEV_SD ATA SATA_MV EFI_PARTITION
 USB_STORAGE USB_XHCI_HCD USB_XHCI_PLATFORM USB_EHCI_HCD USB_EHCI_HCD_ORION
 EXT4_FS VFAT_FS MVPP2 MARVELL_PHY SPI_ORION MTD_OF_PARTS MTD_SPI_NOR
 RTC_DRV_MV LEDS_GPIO CRYPTO_DEV_MARVELL_CESA PINCTRL_ARMADA_375
-GPIOLIB GPIO_MVEBU INPUT
+GPIOLIB GPIO_MVEBU INPUT INPUT_KEYBOARD KEYBOARD_GPIO INPUT_EVDEV
+LEDS_TRIGGER_DISK LEDS_TRIGGER_DEFAULT_ON
 """.split()
 
 
@@ -25,7 +26,7 @@ def check_shell():
             "tweaks/usr/lib/armbian/armbian-zram-config",
         ),
         "sh": (
-            "docker/builder.sh", "tests/builder-smoke.sh", "tests/trixie-metadata.sh",
+            "docker/builder.sh", "tests/check-board.sh", "tests/builder-smoke.sh", "tests/trixie-metadata.sh",
             "tweaks/etc/rc.local",
             "tweaks/etc/cron.daily/armbian-ram-logging",
         ),
@@ -60,7 +61,7 @@ def check_board(path):
         raise ValueError("Missing Armada 375 include")
     if not re.search(r'\bcompatible\s*=[^;]*"marvell,armada375"', source):
         raise ValueError("Missing Armada 375 compatibility")
-    for label in ("sata", "usb1", "usb2", "ethernet", "eth0", "spi0"):
+    for label in ("sata", "usb1", "usb2", "ethernet", "eth0", "spi0", "cesa"):
         node = re.search(rf"&{label}\s*\{{([^{{}}]*)", source)
         if not node or not re.search(r'status\s*=\s*"okay"\s*;', node[1]):
             raise ValueError(f"Expected enabled &{label} in board source")
@@ -68,18 +69,20 @@ def check_board(path):
             raise ValueError("Expected one SATA port")
     if not re.search(r"spi-max-frequency\s*=\s*<\s*108000000\s*>\s*;", source):
         raise ValueError("Expected a 108 MHz SPI flash limit")
+    if not re.search(r"linux,code\s*=\s*<\s*KEY_RESTART\s*>\s*;", source):
+        raise ValueError("Expected the symbolic reset key")
     print(f"{path.name} passed source checks")
 
 
 def main():
     check_shell()
     check_board(ROOT / "dts/armada-375-wdmc-gen2.dts")
-    check_config(ROOT / "config/linux-6.12.y.config")
-    candidate = ROOT / "config/linux-7.3.y.config"
-    if candidate.exists():
-        check_config(candidate)
-    else:
-        print("7.3 configuration not present yet. Only 6.12 was checked.")
+    for series in ("6.12", "7.3"):
+        check_config(ROOT / f"config/linux-{series}.y.config")
+    policy = ROOT / "tweaks/etc/systemd/logind.conf.d/90-wdmc2-reset.conf"
+    lines = [s for s in policy.read_text().splitlines() if s and not s.startswith("#")]
+    if lines != ["[Login]", "HandleRebootKey=ignore", "HandleRebootKeyLongPress=ignore"]:
+        raise ValueError("Diagnostic builds must ignore both reset gestures")
 
 
 if __name__ == "__main__":

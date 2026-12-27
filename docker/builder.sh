@@ -6,9 +6,13 @@ lane=${1:-trixie}
 case "$lane" in
     trixie) recipe=docker/Dockerfile ;;
     baseline) recipe=docker/Dockerfile.jammy ;;
-    *) echo "Usage: $0 [trixie|baseline] [WORK_PARENT]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [trixie|baseline] [WORK_PARENT [6.12|7.3]]" >&2; exit 2 ;;
 esac
-test "$#" -le 2 || exit 2
+test "$#" -le 3 || exit 2
+case "$lane/${3:-6.12}" in
+    trixie/6.12|trixie/7.3|baseline/6.12) ;;
+    *) echo "Unsupported kernel selection" >&2; exit 2 ;;
+esac
 builder=wdmc2-builder
 docker buildx inspect "$builder" >/dev/null
 du -sk .
@@ -33,6 +37,6 @@ if [ "$lane" = trixie ]; then
         --tmpfs /tmp:rw,nosuid,nodev,size=64m,mode=1777 \
         wdmc2-builder:trixie sh -s < tests/trixie-metadata.sh
 fi
-if [ "$#" -eq 2 ]; then
-    exec bash tests/build-kernel.sh "$lane" "$2"
+if [ "$#" -ge 2 ]; then
+    exec bash tests/build-kernel.sh "$lane" "$2" "${3:-6.12}"
 fi
