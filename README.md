@@ -1,3 +1,20 @@
+# WD My Cloud Gen 2 · Debian 13
+
+This fork targets the single-bay Marvell Armada 375 with factory U-Boot.
+The `debian-13` branch currently adds source validation to the upstream code.
+Linux 6.12 and 7.3 builds and hardware testing are planned. No installation
+image has been verified by this fork.
+
+Run `python3 tests/validate.py` on Linux to check the current sources.
+See [Maintaining the fork](docs/UPSTREAM.md) for remotes, branch roles and
+upstream updates.
+
+> **Upstream reference**
+> The original instructions below describe the inherited build scripts.
+> Review the boot target and access settings before using them.
+
+---
+
 # build tools for wdmc-gen2
 
 ## WD My Cloud Gen2 based on Marvell ARMADA 375
