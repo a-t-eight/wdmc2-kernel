@@ -11,6 +11,13 @@ on:
         description: Build both kernels and boot-test generic Debian USB images
         type: boolean
         default: false
+      reset_mode:
+        description: Rear reset button policy for USB images
+        type: choice
+        default: diagnostic
+        options:
+          - diagnostic
+          - operational
       ssh_password_auth:
         description: Allow a locally provisioned root password alongside the required SSH key (USB only)
         type: boolean
@@ -131,6 +138,7 @@ jobs:
       - name: Build and boot-test the USB image under ARM emulation
         if: inputs.usb && matrix.lane == 'trixie'
         env:
+          RESET_MODE: ${{ inputs.reset_mode }}
           SSH_PASSWORD_AUTH: ${{ inputs.ssh_password_auth && 'true' || 'false' }}
         run: |
           tree="$RUNNER_TEMP/wdmc2/trixie-$SERIES"

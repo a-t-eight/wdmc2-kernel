@@ -1,0 +1,69 @@
+#!/bin/sh
+# The diagnostic defaults must still be in effect when logind opens the switch.
+set -eu
+dev=$(readlink -e /dev/input/by-path/platform-gpio-keys-event)
+input=/sys/class/input/$(basename "$dev")/device
+test -c "$dev"
+test "$(cat "$input/name")" = gpio-keys
+test "$(cat "$input/phys")" = gpio-keys/input0
+node="$input/device/of_node/btn-reset"
+test "$(od -An -tx1 "$node/linux,code" | tr -d ' \n')" = 00000198
+test "$(od -An -tx1 "$node/gpios" | tr -d ' \n' | tail -c 16)" = 0000000c00000001
+pid=$(systemctl show systemd-logind.service -p MainPID --value)
+test "$pid" -gt 1
+readlink /proc/"$pid"/fd/* | grep -Fxq "$dev"
+perl - "$dev" <<'PERL'
+use strict;
+use warnings;
+open my $input, '<', $ARGV[0] or die "$ARGV[0]: $!\n";
+# Query EVIOCGKEY on the actual input device. A held or bouncing key must
+# never arm the reboot action. Reject queued events during the idle window.
+my $bits = "\0" x 64;
+my $n = ioctl($input, 0x80404518, $bits);
+die "Could not read reset state\n" unless defined $n && $n >= 52;
+die "Reset held, leaving actions disabled\n" if vec($bits, 408, 1);
+my $fds = '';
+vec($fds, fileno($input), 1) = 1;
+die "Input not quiet, leaving actions disabled\n" unless select($fds, undef, undef, 1.0) == 0;
+PERL
+
+property() {
+    busctl get-property org.freedesktop.login1 /org/freedesktop/login1 \
+        org.freedesktop.login1.Manager "$1"
+}
+policy() {
+    test "$(property HandleRebootKey)" = 's "ignore"' &&
+        test "$(property HandleRebootKeyLongPress)" = "s \"$1\""
+}
+
+dir=/run/systemd/logind.conf.d
+conf=$dir/95-wdmc2-hold.conf
+mkdir -p "$dir"
+candidate=$(mktemp "$dir/.wdmc2-hold.XXXXXX")
+trap 'rm -f "$candidate"' EXIT
+printf '%s\n' '[Login]' 'HandleRebootKey=ignore' 'HandleRebootKeyLongPress=reboot' > "$candidate"
+chmod 0644 "$candidate"
+if test -e "$conf"; then
+    cmp "$candidate" "$conf"
+    policy reboot
+    echo 'Already armed'
+    exit 0
+fi
+policy ignore
+ln "$candidate" "$conf"
+rollback() {
+    rm -f "$candidate" "$conf"
+    systemctl reload systemd-logind.service
+}
+trap rollback EXIT
+# Validate the merged assignments before reloading. There must be no
+# later override changing either action.
+systemd-analyze cat-config systemd/logind.conf | awk '
+    /^HandleRebootKey=/ { tap = $0 }
+    /^HandleRebootKeyLongPress=/ { hold = $0 }
+    END { exit !(tap == "HandleRebootKey=ignore" && hold == "HandleRebootKeyLongPress=reboot") }
+'
+systemctl reload systemd-logind.service
+policy reboot
+trap 'rm -f "$candidate"' EXIT
+echo 'Reset released. Tap ignored. Five-second hold requests a graceful reboot.'

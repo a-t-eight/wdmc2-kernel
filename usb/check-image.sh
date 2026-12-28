@@ -55,6 +55,35 @@ if [[ ${SSH_PASSWORD_AUTH-false} == true ]]; then
 else
     test ! -s checked/fallback
 fi
+# Both modes start disarmed. Only operational images install the boot check.
+debugfs -R 'cat /etc/systemd/logind.conf.d/90-wdmc2-reset.conf' check.ext4 2>/dev/null |
+    grep -vE '^(#|$)' > checked/reset
+printf '%s\n' '[Login]' 'HandleRebootKey=ignore' 'HandleRebootKeyLongPress=ignore' | cmp - checked/reset
+helper=/usr/local/libexec/wdmc2-reset-arm
+unit=/etc/systemd/system/wdmc2-reset-arm.service
+link=/etc/systemd/system/multi-user.target.wants/wdmc2-reset-arm.service
+case ${RESET_MODE-diagnostic} in
+    diagnostic)
+        for absent in "$helper" "$unit" "$link"; do
+            debugfs -R "stat $absent" check.ext4 > checked/unwanted 2>/dev/null
+            test ! -s checked/unwanted
+        done
+        ;;
+    operational)
+        for path in "$helper" "$unit"; do
+            file=${path##*/}
+            debugfs -R "dump $path checked/$file" check.ext4 2>/dev/null
+            cmp "checked/$file" "/scripts/$file"
+        done
+        debugfs -R "stat $helper" check.ext4 > checked/helper-stat 2>/dev/null
+        grep -Eq 'Type: regular +Mode: +0755' checked/helper-stat
+        debugfs -R "stat $link" check.ext4 > checked/link-stat 2>/dev/null
+        grep -Fq '"../wdmc2-reset-arm.service"' checked/link-stat
+        sha256sum checked/wdmc2-reset-arm checked/wdmc2-reset-arm.service
+        ;;
+    *) exit 2 ;;
+esac
+echo "USB reset layout verified: ${RESET_MODE-diagnostic}"
 for absent in /root/.ssh/authorized_keys /var/lib/systemd/random-seed; do
     debugfs -R "stat $absent" check.ext4 > checked/unwanted 2>/dev/null
     test ! -s checked/unwanted

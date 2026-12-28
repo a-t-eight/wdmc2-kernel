@@ -1,0 +1,13 @@
+[Unit]
+Description=Arm the WD reset hold only after checking the released GPIO
+Wants=systemd-logind.service
+After=systemd-logind.service
+ConditionPathExists=/sys/firmware/devicetree/base/gpio-keys/btn-reset
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/wdmc2-reset-arm
+TimeoutStartSec=20s
+
+[Install]
+WantedBy=multi-user.target

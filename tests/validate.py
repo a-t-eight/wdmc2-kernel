@@ -33,6 +33,7 @@ def check_shell():
         "sh": (
             "docker/builder.sh", "tests/check-board.sh", "tests/builder-smoke.sh", "tests/trixie-metadata.sh",
             "tweaks/etc/rc.local", "usb/init", "usb/vm-init", "usb/configure",
+            "usb/wdmc2-reset-arm", "usb/test-reset.sh",
             "tweaks/etc/cron.daily/armbian-ram-logging",
         ),
     }
@@ -82,8 +83,41 @@ def check_board(path):
     print(f"{path.name} passed source checks")
 
 
+def check_reset():
+    # Invalid inputs must stop before creating a work directory or running Docker.
+    for value in ("", "enabled", "Operational"):
+        result = subprocess.run(
+            ["bash", "tests/build-usb.sh", ".", "6.12.123", "."], cwd=ROOT,
+            env={"PATH": "/usr/bin:/bin", "RESET_MODE": value}, capture_output=True, text=True,
+        )
+        if result.returncode != 2 or "RESET_MODE" not in result.stderr:
+            raise ValueError(f"Invalid reset mode accepted: {value!r}")
+
+    # Exercise the actual Perl idle check without a device or any system changes.
+    helper = (ROOT / "usb/wdmc2-reset-arm").read_text()
+    probe = helper.split("<<'PERL'\n", 1)[-1].split("\nPERL\n", 1)[0]
+    stub = """
+BEGIN {
+    *CORE::GLOBAL::ioctl = sub {
+        return undef if $ARGV[1] eq 'error';
+        vec($_[2], 408, 1) = 1 if $ARGV[1] eq 'held';
+        return 64;
+    };
+}
+"""
+    # /dev/null is immediately readable, simulating a pending input event.
+    for state, reason in (("held", "Reset held"), ("error", "Could not read reset state"),
+                          ("event", "Input not quiet")):
+        result = subprocess.run(["perl", "-", "/dev/null", state], input=stub + probe,
+                                text=True, capture_output=True)
+        if not result.returncode or reason not in result.stderr:
+            raise ValueError(f"Reset check failed for {state}")
+    print("Invalid modes and held, unreadable and active reset inputs rejected")
+
+
 def main():
     check_shell()
+    check_reset()
     check_board(ROOT / "dts/armada-375-wdmc-gen2.dts")
     for series in ("6.12", "7.3"):
         check_config(ROOT / f"config/linux-{series}.y.config")

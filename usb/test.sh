@@ -5,6 +5,9 @@ source /scripts/layout.sh
 set -E
 umask 077
 image=/out/wdmc2-$1-usb.img.gz
+mode=${RESET_MODE-diagnostic}
+case "$mode" in diagnostic|operational) ;; *) exit 2 ;; esac
+test "$(cat /out/reset-mode.txt)" = "$mode"
 before=$(sha256sum "$image")
 ssh-keygen -q -t ed25519 -N '' -f testkey
 fallback=${SSH_PASSWORD_AUTH-false}
@@ -113,10 +116,9 @@ for user in root nobody; do
 done
 nft list table inet wdmc2 | grep -q 'policy drop'
 test "$(awk 'NR>1 {print $1}' /proc/swaps)" = /dev/zram0
-systemd-analyze cat-config systemd/logind.conf | grep -qx 'HandleRebootKey=ignore'
-systemd-analyze cat-config systemd/logind.conf | grep -qx 'HandleRebootKeyLongPress=ignore'
 for t in rsa ecdsa ed25519; do test -s "/etc/ssh/ssh_host_${t}_key"; done
 GUEST
+    ssh -o StrictHostKeyChecking=yes "${ssh_args[@]}" "sh -se -- $mode $1" < /scripts/test-reset.sh
     ssh -o StrictHostKeyChecking=yes "${ssh_args[@]}" 'sha256sum /etc/machine-id /etc/ssh/ssh_host_*_key.pub' > "$1"
     ssh -o StrictHostKeyChecking=yes "${ssh_args[@]}" 'systemctl --no-block poweroff'
     wait "$pid"
