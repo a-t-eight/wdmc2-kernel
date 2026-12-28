@@ -1,0 +1,15 @@
+[Unit]
+Description=Guard internal disk standby for WD USB shutdown
+After=local-fs.target boot.mount
+ConditionPathExists=/sys/bus/platform/drivers/sata_mv/f10a0000.sata
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Standby is optional. Failure to establish identity leaves the disk alone.
+ExecStart=-/usr/lib/systemd/system-shutdown/wdmc2-standby --remember
+ExecStop=-/usr/lib/systemd/system-shutdown/wdmc2-standby --prepare
+TimeoutSec=20s
+
+[Install]
+WantedBy=multi-user.target
