@@ -104,14 +104,16 @@ read_root usb.img modify.ext4
 vm_drivers modify.ext4
 cat > fault.conf <<'EOF'
 [Service]
-ExecStartPre=/usr/bin/false
+# Record the forced failure here. Debian can already be retrying ssh.service
+# by the time another unit queries the last result.
+ExecStartPre=/bin/sh -ec 'touch /keygen-injected; exit 1'
 EOF
 cat > fault.service <<'EOF'
 [Unit]
 After=ssh.service sshd-keygen.service
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -ec 'test -s /etc/machine-id && ! test -e /etc/ssh/ssh_host_ed25519_key && systemctl is-failed sshd-keygen.service && touch /retry-checked'
+ExecStart=/usr/bin/touch /retry-checked
 ExecStart=/usr/bin/systemctl --no-block poweroff
 EOF
 fault=/etc/systemd/system/sshd-keygen.service.d/test-failure.conf
@@ -124,10 +126,19 @@ start
 wait "$pid"
 pid=
 read_root usb.img modify.ext4
-debugfs -R 'stat /retry-checked' modify.ext4 > retry-state 2>/dev/null
-grep -q '^Inode:' retry-state
-debugfs -R 'cat /etc/machine-id' modify.ext4 2>/dev/null | sha256sum | cut -d' ' -f1 > previous
-for file in "$fault" "$check" /etc/systemd/system/test-failure.service; do
+# Check durable evidence after shutdown instead of sampling a transient unit state.
+for marker in /keygen-injected /retry-checked; do
+    debugfs -R "stat $marker" modify.ext4 > retry-state 2>/dev/null
+    grep -q '^Inode:' retry-state || { echo "Missing $marker" >&2; exit 1; }
+done
+debugfs -R 'ls -p /etc/ssh' modify.ext4 > ssh-files 2>/dev/null
+grep -q '/sshd_config/' ssh-files
+if grep -q '/ssh_host_' ssh-files; then exit 1; fi
+debugfs -R 'cat /etc/machine-id' modify.ext4 > retry-id 2>/dev/null
+grep -Eq '^[a-f0-9]{32}$' retry-id
+sha256sum retry-id | cut -d' ' -f1 > previous
+echo "Forced key generation failure reached userspace without host keys"
+for file in "$fault" "$check" /etc/systemd/system/test-failure.service /keygen-injected /retry-checked; do
     debugfs -w -R "rm $file" modify.ext4 >/dev/null 2>&1
 done
 write_root modify.ext4 usb.img
