@@ -2,6 +2,12 @@
 # Usage: bash tests/build-usb.sh NEW_WORK_DIR RELEASE KERNEL_OUTPUT [RELEASE KERNEL_OUTPUT]
 set -euo pipefail
 test "$#" -eq 3 || test "$#" -eq 5
+SSH_PASSWORD_AUTH=${SSH_PASSWORD_AUTH-false}
+case "$SSH_PASSWORD_AUTH" in
+    true|false) ;;
+    *) echo "SSH_PASSWORD_AUTH must be true or false" >&2; exit 2 ;;
+esac
+echo "USB root SSH password fallback: $SSH_PASSWORD_AUTH"
 parent=$1
 shift
 mkdir -m 700 "$parent"
@@ -27,6 +33,7 @@ image=wdmc2-builder:usb
 run+=(--network none)
 "${run[@]}" --mount "type=bind,src=$work/stage,dst=/stage" \
     --mount "type=bind,src=$PWD/tweaks/etc,dst=/tweaks,readonly" "$image" bash /scripts/build-base.sh
+run+=(-e "SSH_PASSWORD_AUTH=$SSH_PASSWORD_AUTH")
 while (( $# )); do
     version=$1
     kernel=$(realpath "$2")

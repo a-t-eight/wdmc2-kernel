@@ -11,6 +11,10 @@ on:
         description: Build both kernels and boot-test generic Debian USB images
         type: boolean
         default: false
+      ssh_password_auth:
+        description: Allow a locally provisioned root password alongside the required SSH key (USB only)
+        type: boolean
+        default: false
       compare:
         description: Also build the optional Jammy reference (6.12 only)
         type: boolean
@@ -126,6 +130,8 @@ jobs:
 
       - name: Build and boot-test the USB image under ARM emulation
         if: inputs.usb && matrix.lane == 'trixie'
+        env:
+          SSH_PASSWORD_AUTH: ${{ inputs.ssh_password_auth && 'true' || 'false' }}
         run: |
           tree="$RUNNER_TEMP/wdmc2/trixie-$SERIES"
           version=$(cat "$tree/cache/linux-$SERIES.y/include/config/kernel.release")
