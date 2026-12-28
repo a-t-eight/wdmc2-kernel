@@ -15,6 +15,8 @@ EXT4_FS VFAT_FS MVPP2 MARVELL_PHY SPI_ORION MTD_OF_PARTS MTD_SPI_NOR
 RTC_DRV_MV LEDS_GPIO CRYPTO_DEV_MARVELL_CESA PINCTRL_ARMADA_375
 GPIOLIB GPIO_MVEBU INPUT INPUT_KEYBOARD KEYBOARD_GPIO INPUT_EVDEV
 LEDS_TRIGGER_DISK LEDS_TRIGGER_DEFAULT_ON
+MSDOS_PARTITION MTD NLS_CODEPAGE_437 NLS_ISO8859_1 NLS_UTF8
+SWAP MODULES TMPFS CGROUPS FHANDLE INOTIFY_USER PACKET INET NF_TABLES_INET
 """.split()
 
 
@@ -22,12 +24,14 @@ def check_shell():
     scripts = {
         "bash": (
             "build.sh", "build_initramfs.sh", "tests/build-kernel.sh", "inc/helpers.sh", "inc/kernel.sh",
+            "tests/build-usb.sh", "usb/assemble.sh", "usb/build-base.sh", "usb/bootstrap.sh",
+            "usb/layout.sh", "usb/check-image.sh", "usb/provision.sh", "usb/test.sh", "usb/vm.sh",
             "inc/rootfs.sh", "tweaks/usr/lib/armbian/armbian-ramlog",
             "tweaks/usr/lib/armbian/armbian-zram-config",
         ),
         "sh": (
             "docker/builder.sh", "tests/check-board.sh", "tests/builder-smoke.sh", "tests/trixie-metadata.sh",
-            "tweaks/etc/rc.local",
+            "tweaks/etc/rc.local", "usb/init", "usb/vm-init", "usb/configure",
             "tweaks/etc/cron.daily/armbian-ram-logging",
         ),
     }

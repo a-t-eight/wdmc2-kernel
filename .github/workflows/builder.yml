@@ -7,6 +7,10 @@ on:
         description: Compile and verify Linux 6.12 and 7.3 on separate runners
         type: boolean
         default: false
+      usb:
+        description: Build both kernels and boot-test generic Debian USB images
+        type: boolean
+        default: false
       compare:
         description: Also build the optional Jammy reference (6.12 only)
         type: boolean
@@ -27,7 +31,7 @@ jobs:
       fail-fast: false
       matrix:
         lane: ${{ fromJSON(inputs.compare && '["trixie","baseline"]' || '["trixie"]') }}
-        series: ${{ fromJSON(inputs.kernel && '["6.12","7.3"]' || '["6.12"]') }}
+        series: ${{ fromJSON((inputs.kernel || inputs.usb) && '["6.12","7.3"]' || '["6.12"]') }}
         exclude:
           - lane: baseline
             series: '7.3'
@@ -97,8 +101,35 @@ jobs:
             wdmc2-builder:trixie sh -s < tests/trixie-metadata.sh
 
       - name: Compile Linux and check the boot and modules archives
-        if: inputs.kernel
+        if: inputs.kernel || inputs.usb
         run: bash tests/build-kernel.sh "$LANE" "$RUNNER_TEMP/wdmc2" "$SERIES"
+
+      - name: Check USB build capacity
+        if: inputs.usb && matrix.lane == 'trixie'
+        run: |
+          du -sk . "$RUNNER_TEMP/wdmc2"
+          docker exec "buildx_buildkit_${{ steps.buildx.outputs.name }}0" du -sk /var/lib/buildkit
+          df -Pk . /var/lib/docker
+          test "$(df -Pk /var/lib/docker | awk 'NR==2 {print $4}')" -ge "$((17 * 1024 * 1024))"
+
+      - name: Load the isolated USB image tools
+        if: inputs.usb && matrix.lane == 'trixie'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: ./docker
+          file: docker/Dockerfile.usb
+          platforms: linux/amd64
+          tags: wdmc2-builder:usb
+          load: true
+          push: false
+
+      - name: Build and boot-test the USB image under ARM emulation
+        if: inputs.usb && matrix.lane == 'trixie'
+        run: |
+          tree="$RUNNER_TEMP/wdmc2/trixie-$SERIES"
+          version=$(cat "$tree/cache/linux-$SERIES.y/include/config/kernel.release")
+          bash tests/build-usb.sh "$RUNNER_TEMP/usb" "$version" "$tree/output"
 
       - name: Check remaining disk space
         if: always()
