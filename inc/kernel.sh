@@ -97,7 +97,13 @@ build_kernel()
     "${kernel_make[@]}" -j"${THREADS}" zImage
     "${kernel_make[@]}" -j"${THREADS}" "${dts_dir}"armada-375-wdmc-gen2.dtb
     cat arch/arm/boot/zImage arch/arm/boot/dts/"${dts_dir}"armada-375-wdmc-gen2.dtb > zImage_and_dtb
-    mkimage -A arm -O linux -T kernel -C none -a 0x00008000 -e 0x00008000 -n 'WDMC-Gen2' -d zImage_and_dtb "${boot_dir}"/uImage-${kernel_version}
+    # Keep 7.3's decompressor and appended DTB clear of the WD ramdisk at 15 MiB.
+    # AUTO_ZRELADDR still places the decompressed Image at 0x8000.
+    local load=0x00008000
+    case "$kernel_version" in
+        7.3.*) load=0x02008000 ;;
+    esac
+    mkimage -A arm -O linux -T kernel -C none -a "$load" -e "$load" -n 'WDMC-Gen2' -d zImage_and_dtb "${boot_dir}"/uImage-${kernel_version}
     rm zImage_and_dtb
 
     "${kernel_make[@]}" -j"${THREADS}" modules

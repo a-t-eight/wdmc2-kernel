@@ -26,7 +26,7 @@ def archive_files(path):
     return files
 
 
-def verify_image(image, payload):
+def verify_image(image, payload, version):
     # Legacy U-Boot header, followed by zImage and the appended DTB.
     header = bytearray(image[:64])
     magic, crc, _, size, load, entry, data_crc, os_id, arch, kind, compression = (
@@ -35,7 +35,9 @@ def verify_image(image, payload):
     header[4:8] = bytes(4)
     require(magic == 0x27051956 and zlib.crc32(header) == crc, "Invalid uImage header")
     require((os_id, arch, kind, compression) == (5, 2, 2, 0), "Expected ARM Linux kernel")
-    require(load == entry == 0x8000, "Unexpected load address or entry")
+    expected = {"6.12.123": 0x8000, "7.3.11": 0x02008000}[version]
+    require(load == entry == expected, f"{version} needs load and entry {expected:#010x}")
+    require(0xA00000 + len(image) <= 0xF00000, "Staged uImage overlaps the ramdisk")
     require(image[64:] == payload and size == len(payload), "Wrong zImage or DTB")
     require(zlib.crc32(payload) == data_crc, "Invalid uImage payload CRC")
 
@@ -77,7 +79,13 @@ def main(work, version):
             "Missing Armada 375 DTB")
     boot = archive_files(out / f"boot-{version}.tar.gz")
     image = boot["boot/uImage"]
-    verify_image(image, zimage + dtb)
+    verify_image(image, zimage + dtb, version)
+    # The USB handoff test compares emulated RAM with the uncompressed build.
+    raw = (arm / "Image").read_bytes()
+    require(raw and 0x8000 + len(raw) <= 0xF00000, "Raw Image exceeds the WD ramdisk boundary")
+    reference = f"{sha256(raw).hexdigest()} {len(raw)}"
+    (out / "arm-image.txt").write_text(reference + "\n")
+    print(f"Raw ARM Image {reference}")
     ramdisk = (work / "prebuilt/uRamdisk").read_bytes()
     require(boot == {"boot/uImage": image, f"boot/uImage-{version}": image,
                      f"boot/linux-{version}.config": config, "boot/uRamdisk": ramdisk},
