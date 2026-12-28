@@ -1,0 +1,20 @@
+#!/bin/sh
+# Called by systemd-shutdown on the USB installation. Filesystems may be read-only.
+case "${1-}" in
+    poweroff|halt) ;;
+    *) exit 0 ;;
+esac
+
+set -e
+leds=/sys/class/leds
+
+# Detach disk activity before the kernel shuts down storage.
+printf '%s\n' none > "$leds/red:sys/trigger"
+printf '%s\n' 0 > "$leds/red:sys/brightness"
+
+# Show late shutdown progress. The kernel's GPIO driver clears blue.
+printf '%s\n' none > "$leds/blue:hdd/trigger"
+printf '%s\n' none > "$leds/green:sys/trigger"
+printf '%s\n' 0 > "$leds/green:sys/brightness"
+printf '%s\n' 1 > "$leds/blue:hdd/brightness"
+exec /bin/sleep 3

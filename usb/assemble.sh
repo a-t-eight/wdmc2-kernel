@@ -15,6 +15,7 @@ case ${SSH_PASSWORD_AUTH-false} in
     true) install -m644 /scripts/root-password.conf root/etc/ssh/sshd_config.d/10-wdmc2-root-password.conf ;;
     *) exit 2 ;;
 esac
+install -Dm755 /scripts/wdmc2-shutdown-led root/usr/lib/systemd/system-shutdown/wdmc2-shutdown-led
 mode=${RESET_MODE-diagnostic}
 case "$mode" in
     diagnostic) ;;

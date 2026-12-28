@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,7 +34,7 @@ def check_shell():
         "sh": (
             "docker/builder.sh", "tests/check-board.sh", "tests/builder-smoke.sh", "tests/trixie-metadata.sh",
             "tweaks/etc/rc.local", "usb/init", "usb/vm-init", "usb/configure",
-            "usb/wdmc2-reset-arm", "usb/test-reset.sh",
+            "usb/wdmc2-reset-arm", "usb/test-reset.sh", "usb/wdmc2-shutdown-led",
             "tweaks/etc/cron.daily/armbian-ram-logging",
         ),
     }
@@ -115,9 +116,43 @@ BEGIN {
     print("Invalid modes and held, unreadable and active reset inputs rejected")
 
 
+def check_shutdown_led():
+    # Substitute only the sysfs root and final sleep in the real hook.
+    hook = (ROOT / "usb/wdmc2-shutdown-led").read_text()
+    script = hook.replace("leds=/sys/class/leds", "leds=.").replace("exec /bin/sleep ", "echo ")
+    if "/sys/" in script or "leds=." not in script:
+        raise ValueError("Cannot isolate the shutdown LED test")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        initial = {"red:sys": ("disk-activity", "1"), "green:sys": ("default-on", "1"),
+                   "blue:hdd": ("none", "0")}
+        blue = {"red:sys": ("none", "0"), "green:sys": ("none", "0"), "blue:hdd": ("none", "1")}
+        for led in initial:
+            (root / led).mkdir()
+
+        def exercise(args, before, expected, output):
+            for led, (trigger, value) in before.items():
+                (root / led / "trigger").write_text(trigger)
+                (root / led / "brightness").write_text(value)
+            result = subprocess.run(["sh", "-s", "--", *args], input=script, text=True, cwd=root,
+                                    capture_output=True, timeout=5, check=True)
+            actual = {led: tuple((root / led / name).read_text().strip()
+                                 for name in ("trigger", "brightness")) for led in initial}
+            if actual != expected or result.stdout != output:
+                raise ValueError(f"Unexpected shutdown LED behaviour for {args}")
+
+        for args in ([], ["reboot"], ["kexec"], ["unknown"]):
+            exercise(args, initial, initial, "")
+        for action in ("poweroff", "halt"):
+            exercise([action], initial, blue, "3\n")
+        exercise(["poweroff"], blue, blue, "3\n")
+    print("Shutdown LED actions and repeat poweroff passed")
+
+
 def main():
     check_shell()
     check_reset()
+    check_shutdown_led()
     check_board(ROOT / "dts/armada-375-wdmc-gen2.dts")
     for series in ("6.12", "7.3"):
         check_config(ROOT / f"config/linux-{series}.y.config")
