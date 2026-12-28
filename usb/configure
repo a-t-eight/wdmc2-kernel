@@ -1,0 +1,80 @@
+#!/bin/sh
+# Only invoked inside the fresh ARM installation, after the signed second stage.
+set -eu
+test "$(dpkg --print-architecture)" = armhf
+test -z "$(dpkg --audit)"
+printf 'wdmc2\n' > /etc/hostname
+printf '127.0.0.1 localhost\n127.0.1.1 wdmc2\n::1 localhost ip6-localhost\n' > /etc/hosts
+printf 'LANG=C.UTF-8\n' > /etc/default/locale
+ln -sf /usr/share/zoneinfo/UTC /etc/localtime
+printf 'deb https://deb.debian.org/debian trixie main\ndeb https://deb.debian.org/debian trixie-updates main\ndeb https://deb.debian.org/debian-security trixie-security main\n' > /etc/apt/sources.list
+cat > /etc/network/interfaces <<'EOF'
+auto lo
+iface lo inet loopback
+
+auto eth0
+iface eth0 inet dhcp
+EOF
+rm -f /etc/resolv.conf
+touch /etc/resolv.conf
+mkdir -p /etc/ssh/sshd_config.d /etc/systemd/system/sshd-keygen.service.d /root/.ssh
+chmod 700 /root/.ssh
+passwd -l root >/dev/null
+cat > /etc/ssh/sshd_config.d/00-wdmc2.conf <<'EOF'
+PermitRootLogin prohibit-password
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+EOF
+cat > /etc/systemd/system/sshd-keygen.service.d/wdmc2.conf <<'EOF'
+[Unit]
+ConditionFirstBoot=
+ConditionPathIsReadWrite=/etc/ssh
+ConditionPathIsSymbolicLink=!/etc/ssh
+[Service]
+TimeoutStartSec=120s
+EOF
+printf '[Journal]\nStorage=volatile\nRuntimeMaxUse=16M\n' > /etc/systemd/journald.conf
+cat > /etc/systemd/system/wdmc2-zram.service <<'EOF'
+[Unit]
+Description=WD memory-backed swap
+After=systemd-modules-load.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/modprobe zram num_devices=1
+ExecStart=/usr/sbin/zramctl --size 256M /dev/zram0
+ExecStart=/usr/sbin/mkswap /dev/zram0
+ExecStart=/usr/sbin/swapon /dev/zram0
+ExecStop=/usr/sbin/swapoff /dev/zram0
+ExecStop=/usr/sbin/zramctl --reset /dev/zram0
+[Install]
+WantedBy=multi-user.target
+EOF
+cat > /etc/nftables.conf <<'EOF'
+flush ruleset
+table inet wdmc2 {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iifname "lo" accept
+    ct state established,related accept
+    # ICMP and ICMPv6, including on minbase without /etc/protocols.
+    meta l4proto { 1, 58 } accept
+    udp sport 67 udp dport 68 accept
+    tcp dport 22 accept
+  }
+}
+EOF
+systemctl disable ssh.socket
+systemctl enable ssh.service sshd-keygen.service networking.service systemd-timesyncd.service nftables.service wdmc2-zram.service
+test -L /etc/systemd/system/ssh.service.wants/sshd-keygen.service
+test -x /usr/sbin/zramctl
+test -x /etc/rc.local
+test -s /usr/lib/systemd/system/ssh.service
+apt-get clean
+rm -rf /var/lib/apt/lists/* /var/log/journal/* /var/lib/dhcp/* /var/lib/systemd/random-seed
+rm -f /etc/ssh/ssh_host_* /var/lib/dbus/machine-id /usr/sbin/policy-rc.d /configure
+: > /etc/machine-id
+ln -s /etc/machine-id /var/lib/dbus/machine-id
+find /var/log -type f -exec truncate -s 0 {} +

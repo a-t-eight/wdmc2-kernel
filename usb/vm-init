@@ -1,0 +1,44 @@
+#!/bin/busybox sh
+set -e
+/bin/busybox --install -s /bin
+export PATH=/bin
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+while read -r module; do insmod "$module"; done < /load
+if [ -x /init ]; then
+    # Exercise the USB init with a simulated factory address, never shipped.
+    printf '02:00:00:00:00:51' | dd of=/dev/mtd0ro bs=1 seek=1046528 2>/dev/null
+    exec /init
+fi
+mkdir /target
+# The two virtio disks may enumerate in either order.
+build=/dev/vda
+out=/dev/vdb
+if [ "$(cat /sys/block/vda/size)" = 2097152 ]; then build=/dev/vdb; out=/dev/vda; fi
+mount -t ext4 "$build" /target
+mkdir -p /dev/pts /target/run
+for dir in dev proc sys; do mount -o bind "/$dir" "/target/$dir"; done
+mount -t devpts devpts /target/dev/pts
+mount -t tmpfs tmpfs /target/run
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root LC_ALL=C DEBIAN_FRONTEND=noninteractive
+# Trixie lists arch-independent packages in the armhf index. debootstrap
+# 1.0.141 does not carry this first-stage variable across --foreign.
+export ARCH_ALL_SUPPORTED=0
+chroot /target /bin/sh /debootstrap/debootstrap --second-stage
+# The second stage can unmount its proc, sysfs and devpts on exit.
+mounted() { grep -q " /target/$1 " /proc/mounts; }
+for dir in dev proc sys; do
+    mounted "$dir" || mount -o bind "/$dir" "/target/$dir"
+done
+chroot /target /bin/sh /configure
+for dir in run dev/pts dev proc sys; do
+    if mounted "$dir"; then umount "/target/$dir"; fi
+done
+# Export only live files. Deleted installer identities must never reach the image.
+chroot /target /bin/tar --numeric-owner --xattrs --xattrs-include='*' --one-file-system -cf - . > "$out"
+sync
+umount /target
+echo 'WDMC2 export complete'
+poweroff -f

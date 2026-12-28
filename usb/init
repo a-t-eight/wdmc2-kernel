@@ -1,0 +1,49 @@
+#!/bin/busybox sh
+# Only partition 2 of a USB disk carrying this build's ext4 UUID is eligible.
+export PATH=/bin
+/bin/busybox --install -s /bin
+fail() {
+    echo "WDMC2 recovery: $1" >/dev/console
+    echo default-on > /sys/class/leds/blue:hdd/trigger 2>/dev/null || :
+    exec /bin/busybox sh </dev/console >/dev/console 2>&1
+}
+[ -c /dev/null ] || mount -t devtmpfs devtmpfs /dev || fail devtmpfs
+[ -r /proc/mounts ] || mount -t proc proc /proc || fail proc
+[ -d /sys/class ] || mount -t sysfs sysfs /sys || fail sysfs
+expected=$(tr -d '\n-' < /root.uuid)
+[ "${#expected}" = 32 ] || fail "invalid root identifier"
+remaining=45
+while [ "$remaining" -gt 0 ]; do
+    root=
+    for part in /sys/class/block/*; do
+        [ -f "$part/partition" ] && [ "$(cat "$part/partition")" = 2 ] || continue
+        case $(readlink -f "$part") in */usb[0-9]*/*) ;; *) continue ;; esac
+        disk=/dev/${part##*/}
+        [ -b "$disk" ] || continue
+        # ext4 superblock at 1024, s_uuid at +104. Never probe internal storage.
+        uuid=$(dd if="$disk" bs=1 skip=1128 count=16 2>/dev/null | hexdump -v -e '16/1 "%02x"')
+        [ "$uuid" = "$expected" ] || continue
+        [ -z "$root" ] || fail "duplicate USB roots"
+        root=$disk
+    done
+    if [ -n "$root" ] && [ -e /dev/mtd0ro ] && [ -e /sys/class/net/eth0 ]; then break; fi
+    remaining=$((remaining - 1))
+    sleep 1
+done
+[ -n "$root" ] || fail "USB root missing"
+mac=$(dd if=/dev/mtd0ro bs=1 skip=1046528 count=17 2>/dev/null)
+echo "$mac" | grep -Eiq '^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$' || fail "invalid factory MAC"
+[ "$mac" != 00:00:00:00:00:00 ] || fail "empty factory MAC"
+ip link set dev eth0 address "$mac" || fail "cannot set factory MAC"
+mount -t ext4 -o rw,noatime,errors=remount-ro "$root" /newroot || fail "USB mount"
+[ -x /newroot/usr/lib/systemd/systemd ] || fail "missing systemd"
+echo "WDMC2 USB root $root"
+if [ -d /sys/class/leds/green:sys ]; then
+    echo none > /sys/class/leds/blue:hdd/trigger
+    echo disk-activity > /sys/class/leds/red:sys/trigger
+    echo default-on > /sys/class/leds/green:sys/trigger
+fi
+for dir in proc sys dev; do
+    mount -o move "/$dir" "/newroot/$dir" || fail "moving $dir"
+done
+exec /bin/busybox switch_root /newroot /sbin/init

@@ -1,0 +1,16 @@
+FROM docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+
+# Build and test tools only. armmp supplies virt drivers for the disposable VM.
+RUN dpkg --add-architecture armhf && apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      ca-certificates cpio debootstrap debian-archive-keyring dosfstools e2fsprogs \
+      fdisk gpgv kmod mtools openssh-client python3 qemu-system-arm \
+      u-boot-tools wget xz-utils zstd && \
+    install -d -o _apt /vm && cd /vm && \
+    kernel=$(apt-cache depends linux-image-armmp:armhf | awk '/Depends: linux-image-[0-9]/{print $2; exit}') && \
+    test -n "$kernel" && apt-get download "$kernel" && chown root /vm && \
+    dpkg-deb -x linux-image-*.deb . && rm linux-image-*.deb && \
+    ln -s boot/vmlinuz-* vmlinuz && ln -s usr/lib lib && depmod -b /vm "$(ls /vm/usr/lib/modules)" && \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /work

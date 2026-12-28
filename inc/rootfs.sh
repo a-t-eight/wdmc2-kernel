@@ -111,8 +111,9 @@ EOF
     chroot "${rootfs_dir}" /bin/bash -c "/usr/sbin/update-ccache-symlinks"
 
     # set root password
-    echo "### Root password set to ${root_pw}"
-    chroot "${rootfs_dir}" /bin/bash -c "(echo ${root_pw};echo ${root_pw};) | passwd root >/dev/null 2>&1"
+    # Keep the legacy interactive password out of logs and chroot arguments.
+    printf '%s\n' "$root_pw" "$root_pw" | chroot "$rootfs_dir" passwd root >/dev/null 2>&1 || \
+        exit_with_error "Failed to set the root password"
 
     # permit root login via SSH for the first boot
     sed -i 's/#\?PermitRootLogin .*/PermitRootLogin yes/' "${rootfs_dir}"/etc/ssh/sshd_config
