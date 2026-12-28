@@ -10,7 +10,9 @@ the logged package inventory hashes. See the [baseline assessment](BASELINE.md).
 Run **Actions → WD builder smoke test → Run workflow** on `debian-13`.
 The default runs the Trixie compiler probe and signed Debian metadata check.
 Select **usb** for both [USB builds and ARM guest checks](USB.md).
-This includes the kernel stage. Select **kernel** alone to compile both Linux series on separate Trixie workers.
+This includes the kernel stage. The USB **reset_mode** input defaults to
+`diagnostic`. Choose [operational](USB.md#rear-reset-button) only after
+checking the rear switch on hardware. Select **kernel** alone to compile both Linux series on separate Trixie workers.
 Select **compare** to add the Jammy smoke test and, when **kernel** or **usb** is
 selected, the Jammy 6.12 build. Only Trixie checks Debian metadata.
 

@@ -15,6 +15,16 @@ case ${SSH_PASSWORD_AUTH-false} in
     true) install -m644 /scripts/root-password.conf root/etc/ssh/sshd_config.d/10-wdmc2-root-password.conf ;;
     *) exit 2 ;;
 esac
+mode=${RESET_MODE-diagnostic}
+case "$mode" in
+    diagnostic) ;;
+    operational)
+        install -Dm755 /scripts/wdmc2-reset-arm root/usr/local/libexec/wdmc2-reset-arm
+        install -m644 /scripts/wdmc2-reset-arm.service root/etc/systemd/system/
+        ln -s ../wdmc2-reset-arm.service root/etc/systemd/system/multi-user.target.wants/wdmc2-reset-arm.service
+        ;;
+    *) echo "Invalid RESET_MODE" >&2; exit 2 ;;
+esac
 mkdir -p root/usr/lib/modules root/boot
 tar -C root/usr/lib/modules -xzf "$modules"
 tar -C root -xzf "$boot" boot/uImage
@@ -68,5 +78,6 @@ dd if=root.ext4 of=disk.img bs=1M seek="$root_start" conv=notrunc,sparse status=
 bash /scripts/check-image.sh "$version"
 gzip -n -1 -c disk.img > "/out/wdmc2-$version-usb.img.gz"
 cp packages.txt /out/
-chown "$OWNER" "/out/wdmc2-$version-usb.img.gz" /out/packages.txt
+printf '%s\n' "$mode" > /out/reset-mode.txt
+chown "$OWNER" "/out/wdmc2-$version-usb.img.gz" /out/packages.txt /out/reset-mode.txt
 (cd /out; sha256sum "wdmc2-$version-usb.img.gz")

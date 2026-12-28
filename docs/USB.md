@@ -1,4 +1,4 @@
-# Debian 13 USB diagnostics for WD My Cloud Gen 2
+# Debian 13 USB images for WD My Cloud Gen 2
 
 The USB workflow targets the single-bay Armada 375 and factory U-Boot.
 Use 6.12 first. Keep 7.3 on separate media. The images contain no login
@@ -65,7 +65,7 @@ bash tests/build-usb.sh "$work/images" \
 Already verified kernel output directories can replace those two input paths.
 Use a new directory for every USB build. Pass one version and directory to
 build a single image. Each version directory contains `packages.txt`,
-`wdmc2-<version>-usb.img.gz` and `SHA256SUMS`. Verify the checksums before
+`reset-mode.txt`, `wdmc2-<version>-usb.img.gz` and `SHA256SUMS`. Verify the checksums before
 retaining these files. The shared stage contains only temporary bootstrap
 materials. Treat the entire work directory as private.
 
@@ -74,6 +74,43 @@ The manual **WD builder smoke test** workflow on `debian-13` accepts
 Trixie runner and leaves Jammy kernel-only if selected. Neither GHCR nor
 artifact uploads are enabled. Keep public keys, local settings and
 provisioned images out of Git and CI.
+
+## Rear reset button
+
+Select **reset_mode** in the manual USB workflow or set `RESET_MODE` for
+`tests/build-usb.sh`. The setting applies to both requested USB images and
+is independent of SSH authentication. Use separate output directories.
+The mode is recorded in `reset-mode.txt` and covered by `SHA256SUMS`.
+
+| Mode | Tap | Hold for five seconds while Debian is running |
+| --- | --- | --- |
+| `diagnostic` (default) | Ignore | Ignore |
+| `operational` | Ignore | Request a normal reboot after the startup check passes |
+
+After checking the switch on a diagnostic boot, build the operational images
+using the same kernel outputs.
+
+```bash
+RESET_MODE=operational bash tests/build-usb.sh "$work/operational" \
+    6.12.123 "$work/trixie-6.12/output" \
+    7.3.11 "$work/trixie-7.3/output"
+```
+
+Both images start with both actions ignored. Operational images alone
+enable `wdmc2-reset-arm.service`. The one-shot helper checks that logind
+is watching the expected active-low switch and that the key is released
+and quiet for one second. It then installs a temporary policy in
+`/run/systemd/logind.conf.d`, reloads logind and checks the effective
+settings. The timer is [built into systemd](https://github.com/systemd/systemd/blob/v257.13/src/login/logind-button.c#L228-L247).
+Release the button promptly when reboot begins. This policy covers all
+logind reboot keys. It cannot reset a hung kernel or control factory U-Boot.
+
+If the WD button node is absent the unit is skipped. A failed input
+check leaves both actions ignored. Check `journalctl -b -u wdmc2-reset-arm`
+and retry with `systemctl start wdmc2-reset-arm` only after resolving the
+cause and releasing the switch. To return to diagnostic behaviour, run
+`systemctl disable wdmc2-reset-arm` and reboot normally. The runtime
+policy disappears on reboot.
 
 ## Optional SSH root password
 
@@ -155,6 +192,10 @@ ARM testing uses QEMU's virtual board and a Debian armmp test kernel. The
 VM boot drivers and synthetic factory MAC live in a test-only ramdisk
 overlay. Only boot-test copies get the extra Debian VM kernel modules. The test boots a copy of the USB root and the generated init script
 through emulated USB, with private DHCP and SSH inside an isolated container.
+The VM has no WD reset switch. Both modes must remain disarmed on
+startup. On a disposable operational guest the test also runs the policy
+section after the input probe and checks logind over D-Bus. The following
+boot must be disarmed again. This does not exercise physical GPIO events.
 The WD kernels have no virtual-board support. Their legacy images, DTBs
 and modules are verified separately. Differences in filesystem metadata
 and installation timestamps can change whole-image hashes across runs.
