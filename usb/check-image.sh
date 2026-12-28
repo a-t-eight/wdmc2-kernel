@@ -55,6 +55,14 @@ if [[ ${SSH_PASSWORD_AUTH-false} == true ]]; then
 else
     test ! -s checked/fallback
 fi
+# Inspect the installed hook in the actual ext4 partition in both reset modes.
+hook=/usr/lib/systemd/system-shutdown/wdmc2-shutdown-led
+debugfs -R "stat $hook" check.ext4 > checked/shutdown-stat 2>/dev/null
+grep -Eq 'Type: regular +Mode: +0755' checked/shutdown-stat
+grep -Eq 'User: +0 +Group: +0( |$)' checked/shutdown-stat
+debugfs -R "dump $hook checked/wdmc2-shutdown-led" check.ext4 2>/dev/null
+cmp checked/wdmc2-shutdown-led /scripts/wdmc2-shutdown-led
+sha256sum checked/wdmc2-shutdown-led
 # Both modes start disarmed. Only operational images install the boot check.
 debugfs -R 'cat /etc/systemd/logind.conf.d/90-wdmc2-reset.conf' check.ext4 2>/dev/null |
     grep -vE '^(#|$)' > checked/reset

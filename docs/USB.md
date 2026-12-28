@@ -42,6 +42,18 @@ Keep the internal disk and firmware untouched during testing.
   host keys on each writable boot, with a 120 second timeout and its original
   path checks. Do not clear these identities on an installed disk.
 
+## Shutdown LED
+
+Both reset modes install `/usr/lib/systemd/system-shutdown/wdmc2-shutdown-led`.
+On power-off or halt, the hook detaches the red disk-activity trigger, turns
+red and green off, and shows blue for three seconds. The kernel GPIO driver
+then clears the LEDs. Reboot and kexec skip the hook's LED changes and delay.
+
+Blue followed by darkness indicates shutdown progress. The spindle can still
+turn while DC is connected. The hook sends no disk commands. Do not rely on
+the LED alone to decide when to remove power. A normal boot restores the
+running LED triggers. The ARM test VM has no physical WD LEDs.
+
 ## Local build on Linux amd64
 
 Use the [dedicated Buildx builder](BUILDER.md). Keep 5 GiB free in addition

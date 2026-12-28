@@ -93,6 +93,13 @@ test "$(findmnt -n -o FSTYPE /)" = ext4
 test "$(findmnt -n -o FSTYPE /boot)" = vfat
 findmnt -n -o OPTIONS /boot | grep -Eq '(^|,)ro(,|$)'
 test -s /boot/boot/uRamdisk
+hook=/usr/lib/systemd/system-shutdown/wdmc2-shutdown-led
+test -x "$hook"
+test -x /bin/sleep
+sh -n "$hook"
+"$hook" reboot
+"$hook" kexec
+echo 'Shutdown LED hook installed and reboot and kexec skipped'
 ip -4 addr show dev eth0 scope global | grep -q 'inet '
 for unit in ssh sshd-keygen networking systemd-timesyncd nftables wdmc2-zram; do
     systemctl is-active --quiet "$unit.service" || { echo "$unit failed" >&2; exit 1; }
