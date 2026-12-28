@@ -54,6 +54,47 @@ turn while DC is connected. The hook sends no disk commands. Do not rely on
 the LED alone to decide when to remove power. A normal boot restores the
 running LED triggers. The ARM test VM has no physical WD LEDs.
 
+## Optional standby for an unused internal HDD
+
+Leave **hdd_standby** unchecked (the default) to omit the standby helper and
+service. To test automatic standby, select **usb** and **hdd_standby** in the
+manual workflow, or set `HDD_STANDBY=true` for `tests/build-usb.sh`. This is
+independent of reset and SSH options. The value is recorded in
+`hdd-standby.txt` and covered by `SHA256SUMS`. It is a shutdown policy,
+not an idle timer. It does not install Debian on the HDD.
+
+Only enable this on a USB installation with one unused, rotational internal
+SATA disk. The selected disk is the one on the board's SATA controller at
+each boot. There is no fixed drive letter, model, capacity, partition count,
+kernel release or per-device identifier in the image. Replacing the disk
+between boots changes the candidate. Turn the option off before repurposing it.
+
+1. After the local mounts, `wdmc2-standby.service` records a digest of the board's
+   disk and USB identities in private RAM. It checks the USB root, read-only
+   FAT boot mount, controller, cached NAA identifier and partition layout.
+2. While systemd is stopping, the unit checks the identity again before
+   unmount. Mounts in other namespaces, holders, disk swap, open storage
+   handles, recorded writes, discards, flushes or outstanding I/O prevent
+   preparation. A successful check permits one attempt for 180 seconds.
+3. At late power-off or halt, the hook requires the matching PID 1 action,
+   read-only USB root, unmounted boot partition and no swap. It rechecks
+   identity, counters and consumers. It sets only the volatile SCSI
+   `manage_system_start_stop` flag, leaving cache sync and standby to Linux.
+   It skips reboot and kexec. No raw disk or controller command is issued.
+
+The checks are snapshots. Missing metadata or a failed check may leave the
+disk spinning. The LED hook is independent. The front LED cannot confirm
+standby. The helper never controls the power supply. Do not use it on an HDD
+root or with a data disk in service. Hardware testing of this automatic mode
+is still pending.
+
+Inspect the unit with `journalctl -b -u wdmc2-standby`. Its active state alone
+does not prove the guard passed. Run the installed helper with `--check`
+for a read-only inspection. To opt out on an existing USB installation,
+run `systemctl disable --now wdmc2-standby.service` during normal operation.
+A manual service stop cannot issue a permit. A build with the default
+settings omits both files entirely.
+
 ## Local build on Linux amd64
 
 Use the [dedicated Buildx builder](BUILDER.md). Keep 5 GiB free in addition
@@ -79,7 +120,7 @@ they include `arm-image.txt` from the same build. This records the raw
 ARM Image SHA-256 and byte length used by the emulator.
 Use a new directory for every USB build. Pass one version and directory to
 build a single image. Each version directory contains `packages.txt`,
-`reset-mode.txt`, `wdmc2-<version>-usb.img.gz` and `SHA256SUMS`. Verify the checksums before
+`reset-mode.txt`, `hdd-standby.txt`, `wdmc2-<version>-usb.img.gz` and `SHA256SUMS`. Verify the checksums before
 retaining these files. The shared stage contains only temporary bootstrap
 materials. Treat the entire work directory as private.
 

@@ -22,6 +22,10 @@ on:
         description: Allow a locally provisioned root password alongside the required SSH key (USB only)
         type: boolean
         default: false
+      hdd_standby:
+        description: Request guarded standby for an unused internal HDD on USB power-off or halt
+        type: boolean
+        default: false
       compare:
         description: Also build the optional Jammy reference (6.12 only)
         type: boolean
@@ -138,6 +142,7 @@ jobs:
       - name: Build and boot-test the USB image under ARM emulation
         if: inputs.usb && matrix.lane == 'trixie'
         env:
+          HDD_STANDBY: ${{ inputs.hdd_standby && 'true' || 'false' }}
           RESET_MODE: ${{ inputs.reset_mode }}
           SSH_PASSWORD_AUTH: ${{ inputs.ssh_password_auth && 'true' || 'false' }}
         run: |

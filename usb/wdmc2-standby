@@ -1,0 +1,221 @@
+#!/bin/sh
+# Opt-in USB shutdown policy. Bind a boot identity, then prepare one short-lived
+# permit during service shutdown. Only systemd-shutdown can apply the policy.
+set -eu
+export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+cd /
+base=${PWD%/}
+permit=run/wdmc2-standby
+hook=usr/lib/systemd/system-shutdown/wdmc2-standby
+pid1=/usr/lib/systemd/systemd
+fail() { echo "wdmc2 standby skipped: $*" >&2; exit 1; }
+same() { [ "$1" = "$2" ] || fail "$3"; }
+digest() {
+    hash=$(sha256sum "$1") || fail "cannot hash $1"
+    printf '%s\n' "${hash%% *}"
+}
+seconds() { awk 'NR==1 && $1~/^[0-9]+[.][0-9]+$/ {print int($1);ok=1} END{exit !ok}' proc/uptime; }
+
+# A shutdown with no permit is inert, as are reboot and kexec.
+[ "$#" -eq 1 ] || exit 0
+action=$1
+case "$action" in
+    --check|--remember|--prepare) late=0 ;;
+    poweroff|halt) [ -f "$permit/ticket" ] || exit 0; late=1 ;;
+    *) exit 0 ;;
+esac
+
+# Validate real mount types, not just directory names. Never source permit data.
+check_context() {
+    same "$(id -u)" 0 uid
+    tr '\000' '\n' < sys/firmware/devicetree/base/compatible | grep -Fx 'wd,cloud-gen2' >/dev/null || fail board
+    same "$(stat -f -c %T proc)" proc procfs
+    same "$(stat -f -c %T sys)" sysfs sysfs
+    same "$(stat -f -c %T run)" tmpfs tmpfs
+    same "$(stat -c %u:%g:%a run)" 0:0:755 run
+    initial_ns=$(readlink proc/1/ns/mnt)
+    same "$(readlink proc/self/ns/mnt)" "$initial_ns" namespace
+    if [ "$late" = 0 ]; then
+        same "$(readlink proc/1/exe)" "$pid1" pid1
+    else
+        same "$(readlink proc/1/exe)" "$pid1-shutdown" pid1
+        verb=$(tr '\000' '\n' < proc/1/cmdline | sed -n '2p')
+        same "$verb" "$action" verb
+    fi
+}
+
+# Require exactly one internal target on the board's sata_mv port and one USB.
+topology() {
+    sata='' usb=''
+    for d in sys/block/*; do
+        path=$(readlink -e "$d")
+        case "$path" in
+            "$base"/sys/devices/virtual/block/*) continue ;;
+            "$base"/sys/devices/platform/soc/soc:internal-regs/f10a0000.sata/ata*/host*/target*/*/block/sd?)
+                [ -z "$sata" ] || fail 'multiple internal disks'
+                sata=$d; physical=$path ;;
+            "$base"/sys/devices/platform/soc/soc:internal-regs/f1054000.usb/usb*/*/host*/target*/*/block/sd?)
+                [ -z "$usb" ] || fail 'multiple USB disks'
+                usb=$d; removable=$path ;;
+            *) fail 'unexpected block topology' ;;
+        esac
+    done
+    [ -n "$sata" ] && [ -n "$usb" ] || fail topology
+    same "$(readlink -e sys/bus/platform/drivers/sata_mv/f10a0000.sata)" "${physical%/ata*}" controller
+    same "$(cat "$sata/device/type" "$sata/removable" "$sata/queue/rotational" "$usb/removable")" "$(printf '0\n0\n1\n1')" media
+    # Kernel-cached VPD only. Never query a raw device to discover identity.
+    grep -Eq '^naa[.][[:xdigit:]]{16}([[:xdigit:]]{16})?$' "$sata/device/wwid" || fail WWID
+    wwid=$(digest "$sata/device/wwid")
+    capacity=$(cat "$sata/size")
+    case "$capacity" in ''|0|*[!0-9]*) fail capacity ;; esac
+    same "$(cat "$sata/device/state")" running state
+    same "$(cat "$sata/device/power/runtime_status")" active runtime
+    same "$(cat "$sata/device/power/control")" on control
+    set -- "$sata"/device/scsi_disk/*
+    [ "$#" = 1 ] && [ -d "$1" ] || fail 'SCSI target'
+    scsi=$(readlink -e "$1")
+    same "$scsi" "${physical%/block/*}/scsi_disk/${1##*/}" 'SCSI path'
+    flag=$scsi/manage_system_start_stop
+    [ ! -L "$flag" ] && [ -f "$flag" ] || fail attribute
+    same "$(stat -c %u:%g:%a "$flag")" 0:0:644 permissions
+    same "$(cat "$flag" "$scsi/manage_shutdown" "$scsi/manage_runtime_start_stop")" "$(printf '0\n1\n1')" policy
+    # Older sd drivers have no separate restart policy.
+    restart=absent
+    if [ -e "$scsi/manage_restart" ]; then
+        restart=$(cat "$scsi/manage_restart")
+        same "$restart" 0 restart
+    fi
+    sataseq=$(cat "$sata/diskseq")
+    usbseq=$(cat "$usb/diskseq")
+    case "$sataseq:$usbseq" in *[!0-9:]*|:*|*:) fail diskseq ;; esac
+    [ "$sataseq" != "$usbseq" ] || fail 'duplicate diskseq'
+}
+
+# USB /boot is checked before arming. It must be gone by late shutdown.
+mounts() {
+    name=${sata##*/}
+    set -- "$sata"/"$name"[0-9]*
+    if [ ! -e "$1" ]; then set --; fi
+    geometry=$(for p do cat "$p/partition" "$p/start" "$p/size" || exit 1; done)
+    layout=$(printf '%s\n' "$geometry" | sha256sum)
+    devs=
+    for p in "$sata" "$@"; do
+        dev=$(cat "$p/dev")
+        same "$(readlink -e "sys/dev/block/$dev")" "$physical${p#"$sata"}" dev
+        [ -d "$p/holders" ] && [ -r "$p/holders" ] || fail holders
+        held=$(ls -A "$p/holders")
+        [ -z "$held" ] || fail holder
+        devs="$devs $dev"
+    done
+    root=$(cat "$usb/${usb##*/}2/dev")
+    boot=$(cat "$usb/${usb##*/}1/dev")
+    same "$(readlink -e "sys/dev/block/$root")" "$removable/${usb##*/}2" root
+    same "$(readlink -e "sys/dev/block/$boot")" "$removable/${usb##*/}1" boot
+    awk -v root="$root" -v boot="$boot" -v late="$late" '
+        $5=="/" {r++; if ($3!=root || $4!="/" || $(NF-2)!="ext4" || index($6, late?"ro,":"rw,")!=1) bad=1}
+        $5=="/boot" {b++; if ($3!=boot || $4!="/" || $(NF-2)!="vfat" || $6!~/^ro,/) bad=1}
+        END {exit bad || r!=1 || b!=1-late}' proc/self/mountinfo || fail 'USB mounts'
+    awk -v late="$late" 'NR==1 && $1=="Filename" {ok=1}
+        NR>1 && (late || $1!="/dev/zram0" || NR>2) {bad=1}
+        END {exit !ok || bad}' proc/swaps || fail swap
+}
+
+# Check other namespaces and consumers, including sg and bsg passthrough.
+# stat on proc fd symlinks reads metadata without opening the corresponding disk.
+consumers() {
+    sg=$(cat "$sata"/device/scsi_generic/*/dev)
+    bsg=$(cat "$sata"/device/bsg/*/dev)
+    sg=$(printf '%x:%x' "${sg%:*}" "${sg#*:}")
+    bsg=$(printf '%x:%x' "${bsg%:*}" "${bsg#*:}")
+    seen=' '
+    for task in proc/[0-9]*; do
+        [ -d "$task" ] || continue
+        ns=$(readlink "$task/ns/mnt") || { [ ! -d "$task" ] && continue; fail 'unreadable namespace'; }
+        case "$seen" in
+            *" $ns "*) ;;
+            *) awk -v devs="$devs " 'NF<10 || $3!~/^[0-9]+:[0-9]+$/ || index(devs," " $3 " "){bad=1} END{exit bad || !NR}' "$task/mountinfo" ||
+                    { [ ! -d "$task" ] && continue; fail 'mounted disk or unreadable mounts'; }
+               seen="$seen$ns " ;;
+        esac
+        [ -r "$task/fd" ] && [ -x "$task/fd" ] || { [ ! -d "$task" ] && continue; fail 'unreadable descriptors'; }
+        for fd in "$task"/fd/*; do
+            [ -L "$fd" ] || continue
+            meta=$(stat -L -c '%F %t:%T' "$fd" 2>/dev/null) ||
+                { [ ! -L "$fd" ] && continue; fail 'unreadable descriptor'; }
+            case "$meta" in
+                'block special file '*|"character special file $sg"|"character special file $bsg") fail 'open storage handle' ;;
+            esac
+        done
+    done
+    [ "$seen" != ' ' ] || fail 'no mount namespaces'
+}
+
+snapshot() {
+    topology
+    mounts
+    counters=$(awk '
+        {for (i=1; i<=NF; i++) if ($i!~/^[0-9]+$/) exit 1}
+        NF==17 && $5==0 && $7==0 && $9==0 && $12==0 && $14==0 && $16==0 {print $1,$3; ok=1}
+        END {exit !ok || NR!=1}' "$sata/stat") || fail 'storage activity'
+    bootid=$(digest proc/sys/kernel/random/boot_id)
+    record="$bootid $wwid $capacity $layout $restart $physical $sataseq $removable $usbseq $root $boot $devs"
+}
+
+check_context
+if [ "$action" != --check ]; then
+    same "$0" "/$hook" location
+    [ -f "$hook" ] && [ ! -L "$hook" ] || fail hook
+    same "$(stat -c %u:%g:%a:%h "$hook")" 0:0:755:1 hook
+    image=$(digest "$hook")
+fi
+if [ "$action" = --remember ]; then
+    snapshot
+    mkdir "$permit" || fail 'already initialised'
+    printf '%s\n' "$image $record" | sha256sum > "$permit/identity"
+    echo 'Remembered USB and SATA identity for this boot'
+    exit 0
+fi
+if [ "$action" != --check ]; then
+    [ ! -L "$permit" ] && [ -d "$permit" ] || fail permit
+    same "$(stat -c %u:%g:%a "$permit")" 0:0:700 permit
+    [ -f "$permit/identity" ] && [ ! -L "$permit/identity" ] || fail identity
+    same "$(stat -c %u:%g:%a:%h "$permit/identity")" 0:0:600:1 identity
+    if [ "$late" = 1 ]; then
+        [ ! -L "$permit/ticket" ] && [ -f "$permit/ticket" ] || fail ticket
+        same "$(stat -c %u:%g:%a:%h "$permit/ticket")" 0:0:600:1 ticket
+        mkdir "$permit/claimed" || fail 'already consumed'
+    else
+        # A manual service stop must never arm a later shutdown.
+        same "$(systemctl is-system-running || :)" stopping 'manager still running'
+    fi
+fi
+snapshot
+first="$record $counters"
+consumers
+snapshot
+same "$record $counters" "$first" 'device or I/O changed'
+if [ "$action" = --check ]; then
+    echo 'Read-only standby checks passed'
+    exit 0
+fi
+
+identity=$(printf '%s\n' "$image $record" | sha256sum)
+same "$(cat "$permit/identity")" "$identity" 'boot identity changed'
+if [ "$action" = --prepare ]; then
+    issued=$(seconds)
+    set -C
+    printf '%s\n%s\n' "$issued" "$identity $counters" > "$permit/ticket"
+    echo 'Standby checks passed before unmount'
+    exit 0
+fi
+IFS= read -r issued < "$permit/ticket"
+case "$issued" in ''|*[!0-9]*|0?*) fail time ;; esac
+now=$(seconds)
+[ "$issued" -le "$now" ] && [ "$((now-issued))" -lt 180 ] || fail expired
+expected=$(printf '%s\n%s\n' "$issued" "$identity $counters" | sha256sum)
+same "$(digest "$permit/ticket")" "${expected%% *}" 'permit mismatch'
+# Sole disk policy write. The kernel decides if and when to send standby.
+printf '1\n' > "$flag"
+same "$(cat "$flag")" 1 'attribute readback'
+echo 'Kernel system start/stop enabled for this shutdown. Spindle state unknown.'

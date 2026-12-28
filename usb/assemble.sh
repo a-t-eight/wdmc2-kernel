@@ -16,6 +16,15 @@ case ${SSH_PASSWORD_AUTH-false} in
     *) exit 2 ;;
 esac
 install -Dm755 /scripts/wdmc2-shutdown-led root/usr/lib/systemd/system-shutdown/wdmc2-shutdown-led
+case ${HDD_STANDBY-false} in
+    false) ;;
+    true)
+        install -Dm755 /scripts/wdmc2-standby root/usr/lib/systemd/system-shutdown/wdmc2-standby
+        install -m644 /scripts/wdmc2-standby.service root/etc/systemd/system/
+        ln -s ../wdmc2-standby.service root/etc/systemd/system/multi-user.target.wants/wdmc2-standby.service
+        ;;
+    *) echo "Invalid HDD_STANDBY" >&2; exit 2 ;;
+esac
 mode=${RESET_MODE-diagnostic}
 case "$mode" in
     diagnostic) ;;
@@ -80,5 +89,6 @@ bash /scripts/check-image.sh "$version"
 gzip -n -1 -c disk.img > "/out/wdmc2-$version-usb.img.gz"
 cp packages.txt /out/
 printf '%s\n' "$mode" > /out/reset-mode.txt
-chown "$OWNER" "/out/wdmc2-$version-usb.img.gz" /out/packages.txt /out/reset-mode.txt
+printf '%s\n' "${HDD_STANDBY-false}" > /out/hdd-standby.txt
+chown "$OWNER" /out/hdd-standby.txt "/out/wdmc2-$version-usb.img.gz" /out/packages.txt /out/reset-mode.txt
 (cd /out; sha256sum "wdmc2-$version-usb.img.gz")

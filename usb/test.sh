@@ -8,6 +8,9 @@ image=/out/wdmc2-$1-usb.img.gz
 mode=${RESET_MODE-diagnostic}
 case "$mode" in diagnostic|operational) ;; *) exit 2 ;; esac
 test "$(cat /out/reset-mode.txt)" = "$mode"
+standby=${HDD_STANDBY-false}
+case "$standby" in true|false) ;; *) exit 2 ;; esac
+test "$(cat /out/hdd-standby.txt)" = "$standby"
 before=$(sha256sum "$image")
 ssh-keygen -q -t ed25519 -N '' -f testkey
 fallback=${SSH_PASSWORD_AUTH-false}
@@ -82,7 +85,7 @@ check_boot() {
             -o PreferredAuthentications=password -o NumberOfPasswordPrompts=1 "${ssh_args[@]}" true
         echo "Independent SSH root password login passed"
     fi
-    ssh -o StrictHostKeyChecking=yes "${ssh_args[@]}" "sh -se -- $fallback" <<'GUEST'
+    ssh -o StrictHostKeyChecking=yes "${ssh_args[@]}" "sh -se -- $fallback $standby" <<'GUEST'
 timeout 90 systemctl is-system-running --wait >/dev/null || { systemctl --failed --no-pager; exit 1; }
 test "$(dpkg --print-architecture)" = armhf
 test -z "$(dpkg --audit)"
@@ -100,6 +103,25 @@ sh -n "$hook"
 "$hook" reboot
 "$hook" kexec
 echo 'Shutdown LED hook installed and reboot and kexec skipped'
+standby=/usr/lib/systemd/system-shutdown/wdmc2-standby
+unit=wdmc2-standby.service
+if [ "$2" = true ]; then
+    test -x "$standby"
+    sh -n "$standby"
+    systemctl is-enabled --quiet "$unit"
+    # The ARM VM has no WD SATA controller. It must never arm.
+    test "$(systemctl show "$unit" -p ConditionResult --value)" = no
+    if "$standby" --check; then exit 1; fi
+    "$standby" reboot
+    "$standby" kexec
+    "$standby" poweroff
+    "$standby" halt
+else
+    test ! -e "$standby"
+    test "$(systemctl show "$unit" -p LoadState --value)" = not-found
+fi
+test ! -e /run/wdmc2-standby
+echo "USB standby safe without WD hardware: $2"
 ip -4 addr show dev eth0 scope global | grep -q 'inet '
 for unit in ssh sshd-keygen networking systemd-timesyncd nftables wdmc2-zram; do
     systemctl is-active --quiet "$unit.service" || { echo "$unit failed" >&2; exit 1; }

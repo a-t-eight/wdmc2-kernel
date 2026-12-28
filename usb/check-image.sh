@@ -63,6 +63,35 @@ grep -Eq 'User: +0 +Group: +0( |$)' checked/shutdown-stat
 debugfs -R "dump $hook checked/wdmc2-shutdown-led" check.ext4 2>/dev/null
 cmp checked/wdmc2-shutdown-led /scripts/wdmc2-shutdown-led
 sha256sum checked/wdmc2-shutdown-led
+# Inspect the actual USB root, including the absence of all three paths by default.
+standby=/usr/lib/systemd/system-shutdown/wdmc2-standby
+service=/etc/systemd/system/wdmc2-standby.service
+enabled=/etc/systemd/system/multi-user.target.wants/wdmc2-standby.service
+case ${HDD_STANDBY-false} in
+    false)
+        for path in "$standby" "$service" "$enabled"; do
+            debugfs -R "stat $path" check.ext4 > checked/standby-stat 2>/dev/null
+            test ! -s checked/standby-stat
+        done
+        ;;
+    true)
+        for path in "$standby" "$service"; do
+            file=${path##*/}
+            perm=0755
+            if [[ $path == "$service" ]]; then perm=0644; fi
+            debugfs -R "stat $path" check.ext4 > checked/standby-stat 2>/dev/null
+            grep -Eq "Type: regular +Mode: +$perm" checked/standby-stat
+            grep -Eq 'User: +0 +Group: +0( |$)' checked/standby-stat
+            debugfs -R "dump $path checked/$file" check.ext4 2>/dev/null
+            cmp "checked/$file" "/scripts/$file"
+        done
+        debugfs -R "stat $enabled" check.ext4 > checked/standby-link 2>/dev/null
+        grep -Fq '"../wdmc2-standby.service"' checked/standby-link
+        sha256sum checked/wdmc2-standby checked/wdmc2-standby.service
+        ;;
+    *) exit 2 ;;
+esac
+echo "USB standby layout verified: ${HDD_STANDBY-false}"
 # Both modes start disarmed. Only operational images install the boot check.
 debugfs -R 'cat /etc/systemd/logind.conf.d/90-wdmc2-reset.conf' check.ext4 2>/dev/null |
     grep -vE '^(#|$)' > checked/reset
