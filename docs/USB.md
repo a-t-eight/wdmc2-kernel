@@ -62,7 +62,9 @@ bash tests/build-usb.sh "$work/images" \
     7.3.11 "$work/trixie-7.3/output"
 ```
 
-Already verified kernel output directories can replace those two input paths.
+Verified kernel output directories can replace those two input paths if
+they include `arm-image.txt` from the same build. This records the raw
+ARM Image SHA-256 and byte length used by the emulator.
 Use a new directory for every USB build. Pass one version and directory to
 build a single image. Each version directory contains `packages.txt`,
 `reset-mode.txt`, `wdmc2-<version>-usb.img.gz` and `SHA256SUMS`. Verify the checksums before
@@ -188,7 +190,23 @@ debootstrap. The second stage runs with no external network. The image
 contains the signed Trixie base suite at build time. Check for security
 updates before normal use. Package revisions can change with the mirror.
 
-ARM testing uses QEMU's virtual board and a Debian armmp test kernel. The
+The first ARM test runs the actual WD kernel decompressor and generated
+USB ramdisk from the FAT readback on a QEMU Cortex-A9. It models the
+[WD legacy boot layout](https://github.com/Heisath/wdmc2-kernel/issues/8)
+with 512 MiB of RAM. Both the 15 MiB ramdisk address and the payload
+after the 64-byte header are tested. At raw kernel entry the test checks
+the Image digest, the device tree's initrd bounds, page overlap and all
+ramdisk bytes. It stops before hardware initialisation.
+
+Linux 6.12.123 keeps the original zImage load and entry at `0x00008000`.
+Linux 7.3.11 uses `0x02008000`, following the
+[ARM boot guidance](https://docs.kernel.org/arch/arm/booting.html).
+This avoids relocating the larger compressed kernel and appended DTB
+through the ramdisk. Both raw Images still start at `0x00008000`.
+Changing the legacy header changes the kernel hash and the derived disk
+and root identifiers. Always assemble a complete matching image.
+
+The second ARM test uses QEMU's virtual board and a Debian armmp test kernel. The
 VM boot drivers and synthetic factory MAC live in a test-only ramdisk
 overlay. Only boot-test copies get the extra Debian VM kernel modules. The test boots a copy of the USB root and the generated init script
 through emulated USB, with private DHCP and SSH inside an isolated container.

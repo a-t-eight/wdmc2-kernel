@@ -98,16 +98,6 @@ cmp unpack/init /scripts/init
 test "$(cat unpack/root.uuid)" = "$uuid"
 test -x unpack/init && test -c unpack/dev/console
 cmp unpack/bin/busybox root/usr/bin/busybox
-python3 - <<'PY'
-import struct,zlib,pathlib
-for name,kind in (("uImage",2),("uRamdisk",3)):
-    data=pathlib.Path("boot-check",name).read_bytes()
-    hdr=bytearray(data[:64])
-    magic,crc,_,length,addr,entry,dcrc,os,arch,typ,comp=struct.unpack_from(">7I4B",hdr)
-    hdr[4:8]=bytes(4)
-    assert (magic,crc,length,dcrc)==(0x27051956,zlib.crc32(hdr),len(data)-64,zlib.crc32(data[64:]))
-    assert (os,arch,typ,comp)==(5,2,kind,kind-2)
-    assert (addr,entry)==((0x8000,0x8000) if kind==2 else (0xe00000,0))
-PY
+timeout 120 python3 -IBS /scripts/check-handoff.py "$1"
 sha256sum packages.txt root/boot/uImage root/boot/uRamdisk /kernel/modules.sha256
 echo "USB $1 filesystem, legacy headers, ramdisk and kernel checks passed"
