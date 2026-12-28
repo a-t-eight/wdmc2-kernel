@@ -29,7 +29,7 @@ Keep the internal disk and firmware untouched during testing.
 - Debian uses ifupdown with DHCP on eth0, systemd-timesyncd, volatile
   journaling and 256 MiB zram swap. The nftables input policy allows
   loopback, established and related traffic, DHCP responses, ICMP and SSH.
-  Test on a trusted LAN. SSH accepts the provisioned root key only.
+  Test on a trusted LAN. By default SSH accepts the provisioned root key only.
   No QNetd service, static site address or HDD swap is configured.
 - Both reset gestures remain ignored in the diagnostic logind overlay.
   Verify GPIO polarity and key events before changing that policy.
@@ -71,6 +71,31 @@ Trixie runner and leaves Jammy kernel-only if selected. Neither GHCR nor
 artifact uploads are enabled. Keep public keys, local settings and
 provisioned images out of Git and CI.
 
+## Optional SSH root password
+
+Leave **ssh_password_auth** unchecked for key-only login. To enable a
+password fallback for both USB builds, select **usb** and
+**ssh_password_auth** in the manual workflow. For a local build, prefix
+the existing command with `SSH_PASSWORD_AUTH=true`. For example, for 6.12
+with an existing verified kernel directory, run
+
+```bash
+SSH_PASSWORD_AUTH=true bash tests/build-usb.sh "$work/password-images" \
+    6.12.123 "$work/trixie-6.12/output"
+```
+
+Only `true` and `false` are valid. The default is `false`. This option
+applies to the USB build only. It has no effect on the kernel or ramdisk.
+Both modes leave root locked in the generic image and require a public key
+during local provisioning. The enabled mode also requires a local password.
+Root can then log in using **either** credential independently. Anyone who
+knows that password can log in as root without the key. Other users retain
+the key-only SSH policy. Setting the root password also enables it for local
+console login. A password cannot help if the network or SSH server fails.
+
+Keep real passwords and hashes out of workflow inputs, build arguments
+and logs. CI uses a disposable password only when testing the enabled mode.
+
 ## Provision a copy offline
 
 On a trusted Linux Docker host, set `dir` to the absolute version directory
@@ -80,6 +105,8 @@ key. This example creates a new uncompressed, private image for Linux 6.12.
 It does not write a physical device. Allow space for two raw copies and
 a temporary root partition. The command fails if the output exists.
 
+For the default key-only build, run
+
 ```bash
 (cd "$dir" && sha256sum -c SHA256SUMS) &&
 docker run --rm -i --pull never --network none --security-opt no-new-privileges \
@@ -88,6 +115,23 @@ docker run --rm -i --pull never --network none --security-opt no-new-privileges 
     --mount "type=bind,src=$dir,dst=/images" \
     wdmc2-builder:usb bash /scripts/provision.sh \
     /images/wdmc2-6.12.123-usb.img.gz /images/diagnostic.img < "$public_key"
+```
+
+For a password-enabled build, set `dir` to that build's version directory.
+Set `public_key` to the absolute path of your public key on the Docker host.
+Run the following in an interactive local terminal and enter a strong, unique
+root password twice at the hidden prompts. The private image contains a
+salted yescrypt password hash. Keep it private.
+
+```bash
+(cd "$dir" && sha256sum -c SHA256SUMS) &&
+docker run --rm -it --pull never --network none --security-opt no-new-privileges \
+    -e "OWNER=$(id -u):$(id -g)" \
+    --mount "type=bind,src=$PWD/usb,dst=/scripts,readonly" \
+    --mount "type=bind,src=$dir,dst=/images" \
+    --mount "type=bind,src=$public_key,dst=/operator.pub,readonly" \
+    wdmc2-builder:usb bash /scripts/provision.sh \
+    /images/wdmc2-6.12.123-usb.img.gz /images/diagnostic.img --root-password /operator.pub
 ```
 
 Use the provisioned copy only. Check the DHCP lease against the device label.

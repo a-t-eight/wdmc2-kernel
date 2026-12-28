@@ -48,6 +48,13 @@ grep -q '"/etc/machine-id"' checked/dbus
 debugfs -R 'ls -p /etc/ssh' check.ext4 > checked/ssh 2>/dev/null
 grep -q '/sshd_config/' checked/ssh
 if grep -q '/ssh_host_' checked/ssh; then exit 1; fi
+debugfs -R 'cat /etc/shadow' check.ext4 2>/dev/null | grep -E '^root:[!*]+:' >/dev/null
+debugfs -R 'stat /etc/ssh/sshd_config.d/10-wdmc2-root-password.conf' check.ext4 > checked/fallback 2>/dev/null
+if [[ ${SSH_PASSWORD_AUTH-false} == true ]]; then
+    debugfs -R 'cat /etc/ssh/sshd_config.d/10-wdmc2-root-password.conf' check.ext4 2>/dev/null | cmp - /scripts/root-password.conf
+else
+    test ! -s checked/fallback
+fi
 for absent in /root/.ssh/authorized_keys /var/lib/systemd/random-seed; do
     debugfs -R "stat $absent" check.ext4 > checked/unwanted 2>/dev/null
     test ! -s checked/unwanted

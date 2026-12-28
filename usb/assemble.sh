@@ -9,6 +9,12 @@ boot=/kernel/boot-$version.tar.gz
 modules=/kernel/modules-$version.tar.gz
 mkdir root
 tar -C root --xattrs --xattrs-include='*' -xzf /stage/base.tar.gz
+# The generic image always keeps root locked. Provision credentials on a private copy.
+case ${SSH_PASSWORD_AUTH-false} in
+    false) ;;
+    true) install -m644 /scripts/root-password.conf root/etc/ssh/sshd_config.d/10-wdmc2-root-password.conf ;;
+    *) exit 2 ;;
+esac
 mkdir -p root/usr/lib/modules root/boot
 tar -C root/usr/lib/modules -xzf "$modules"
 tar -C root -xzf "$boot" boot/uImage

@@ -7,7 +7,25 @@ umask 077
 image=/out/wdmc2-$1-usb.img.gz
 before=$(sha256sum "$image")
 ssh-keygen -q -t ed25519 -N '' -f testkey
-bash /scripts/provision.sh "$image" usb.img < testkey.pub
+fallback=${SSH_PASSWORD_AUTH-false}
+case "$fallback" in
+    true)
+        # Disposable VM credentials only. Keep the password out of argv and logs.
+        openssl rand -hex 24 > test-pass
+        printf '#!/bin/sh\nexec cat test-pass\n' > askpass
+        chmod 700 askpass
+        ;;
+    false) ;;
+    *) exit 2 ;;
+esac
+provision() {
+    if [[ $fallback == true ]]; then
+        bash /scripts/provision.sh "$image" "$1" --root-password testkey.pub < test-pass
+    else
+        bash /scripts/provision.sh "$image" "$1" < testkey.pub
+    fi
+}
+provision usb.img
 # Use the exact ramdisk from the FAT partition with a second, VM-only initramfs.
 mcopy -i "usb.img@@$((boot_start*1048576))" ::/boot/uRamdisk ramdisk
 dumpimage -T ramdisk -p 0 -o usb.gz ramdisk >/dev/null
@@ -55,7 +73,13 @@ login() {
     return 1
 }
 check_boot() {
-    ssh -o StrictHostKeyChecking=yes "${ssh_args[@]}" 'sh -se' <<'GUEST'
+    if [[ $fallback == true ]]; then
+        SSH_ASKPASS_REQUIRE=force SSH_ASKPASS="$PWD/askpass" ssh -n \
+            -o StrictHostKeyChecking=yes -o BatchMode=no -o PubkeyAuthentication=no \
+            -o PreferredAuthentications=password -o NumberOfPasswordPrompts=1 "${ssh_args[@]}" true
+        echo "Independent SSH root password login passed"
+    fi
+    ssh -o StrictHostKeyChecking=yes "${ssh_args[@]}" "sh -se -- $fallback" <<'GUEST'
 timeout 90 systemctl is-system-running --wait >/dev/null || { systemctl --failed --no-pager; exit 1; }
 test "$(dpkg --print-architecture)" = armhf
 test -z "$(dpkg --audit)"
@@ -74,8 +98,19 @@ test "$(systemctl show sshd-keygen.service -p TimeoutStartUSec --value)" = "2min
 test "$(systemctl show sshd-keygen.service -p Result --value)" = success
 if systemctl is-active --quiet ssh.socket; then exit 1; fi
 /usr/sbin/sshd -t
-/usr/sbin/sshd -T | grep -qx 'authenticationmethods publickey'
-/usr/sbin/sshd -T | grep -qx 'passwordauthentication no'
+for user in root nobody; do
+    policy=$(/usr/sbin/sshd -T -C "user=$user,host=localhost,addr=127.0.0.1")
+    if [ "$user" = root ] && [ "$1" = true ]; then
+        echo "$policy" | grep -qx 'permitrootlogin yes'
+        echo "$policy" | grep -qx 'passwordauthentication yes'
+        echo "$policy" | grep -qx 'authenticationmethods publickey password'
+        echo "$policy" | grep -qx 'permitemptypasswords no'
+    else
+        echo "$policy" | grep -qx 'authenticationmethods publickey'
+        echo "$policy" | grep -qx 'passwordauthentication no'
+    fi
+    echo "$policy" | grep -qx 'kbdinteractiveauthentication no'
+done
 nft list table inet wdmc2 | grep -q 'policy drop'
 test "$(awk 'NR>1 {print $1}' /proc/swaps)" = /dev/zram0
 systemd-analyze cat-config systemd/logind.conf | grep -qx 'HandleRebootKey=ignore'
@@ -98,7 +133,7 @@ cmp first second
 echo "Reboot with strict SSH host checking passed"
 # Simulate a failed generator on a second fresh, provisioned copy. A test-only
 # unit records that userspace came up and powers off before the retry.
-bash /scripts/provision.sh "$image" retry.img < testkey.pub
+provision retry.img
 mv retry.img usb.img
 read_root usb.img modify.ext4
 vm_drivers modify.ext4
