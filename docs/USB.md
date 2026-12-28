@@ -32,7 +32,11 @@ Keep the internal disk and firmware untouched during testing.
   Test on a trusted LAN. By default SSH accepts the provisioned root key only.
   No QNetd service, static site address or HDD swap is configured.
 - Both reset gestures remain ignored in the diagnostic logind overlay.
-  Verify GPIO polarity and key events before changing that policy.
+  The active-low rear switch on GPIO 44 should report `KEY_RESTART` (408)
+  as 0 at rest, 1 while pressed and 0 on release. Verify this before
+  enabling either gesture. Never hold reset during startup.
+- Both kernels include tmpfs POSIX ACLs for the journal permissions under
+  `/run`. Check the boot journal for tmpfiles errors on the physical WD.
 - An empty `/etc/machine-id` avoids interactive systemd first-boot setup.
   D-Bus uses a symlink to it. Debian's sshd-keygen unit generates only missing
   host keys on each writable boot, with a 120 second timeout and its original

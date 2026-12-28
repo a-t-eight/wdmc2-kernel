@@ -112,7 +112,7 @@
 
 		btn-reset {
 			label = "btn-reset";
-			gpios = <&gpio1 12 GPIO_ACTIVE_HIGH>; // 44-32=12
+			gpios = <&gpio1 12 GPIO_ACTIVE_LOW>; // 44-32=12
 			linux,code = <KEY_RESTART>;
 		};
 	};

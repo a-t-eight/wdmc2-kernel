@@ -45,7 +45,7 @@ expect "$pins" marvell,pins mpp44
 expect "$pins" marvell,function gpio
 expect /gpio-keys compatible gpio-keys
 expect /gpio-keys pinctrl-0 "$(fdtget "$dtb" "$pins" phandle)"
-expect /gpio-keys/btn-reset gpios "$gpio1 12 0"
+expect /gpio-keys/btn-reset gpios "$gpio1 12 1"
 expect /gpio-keys/btn-reset linux,code 408
 for alias in led-boot led-failsafe led-upgrade; do
     expect /aliases "$alias" /gpio-leds/system-red
