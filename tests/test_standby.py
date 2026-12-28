@@ -134,6 +134,18 @@ class Standby(unittest.TestCase):
         self.assertEqual(self.flag.read_text(), "0\n")
         self.mount_state(verb)
 
+    def test_exited_parallel_hook(self):
+        self.prepare()
+        self.put("proc/12/status", "State:\tZ (zombie)\nPid:\t12\nThreads:\t1")
+        self.call("poweroff")
+        self.assertEqual(self.flag.read_text(), "1\n")
+
+    def test_no_namespace_while_running(self):
+        self.call("--remember")
+        self.put("proc/12/status", "State:\tZ (zombie)\nPid:\t12\nThreads:\t1")
+        self.call("--prepare", reject=True)
+        self.assertFalse((self.state / "ticket").exists())
+
     def test_older_driver(self):
         (self.base / (POLICY + "restart")).unlink()
         self.prepare("halt")
@@ -236,6 +248,12 @@ def reject_change(path, value):
 
 
 for label, (path, data) in {
+    "live_task": ("proc/12/status", "State: S (sleeping)\nPid: 12\nThreads: 1"),
+    "live_threads": ("proc/12/status", "State: Z (zombie)\nPid: 12\nThreads: 2"),
+    "missing_status": ("proc/12/other", ""),
+    "partial_status": ("proc/12/status", "State: Z (zombie)\nPid: 12"),
+    "wrong_pid": ("proc/12/status", "State: Z (zombie)\nPid: 13\nThreads: 1"),
+    "duplicate_status": ("proc/12/status", "State: S\nState: Z\nPid: 12\nThreads: 1"),
     "changed_disk": (SCSI + "/wwid", "naa.5000000000000002"),
     "no_wwid": (SCSI + "/wwid", ""),
     "capacity": (DISK + "/size", "990000"),

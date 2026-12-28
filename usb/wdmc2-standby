@@ -131,7 +131,20 @@ consumers() {
     seen=' '
     for task in proc/[0-9]*; do
         [ -d "$task" ] || continue
-        ns=$(readlink "$task/ns/mnt") || { [ ! -d "$task" ] && continue; fail 'unreadable namespace'; }
+        ns=$(readlink "$task/ns/mnt") || {
+            [ ! -d "$task" ] && continue
+            # A parallel shutdown hook can exit before PID 1's helper reaps it.
+            # Linux drops files and namespaces before reporting a zombie.
+            # A dead group leader can still have live threads. Never skip those.
+            if [ "$late" = 1 ] && awk -v pid="${task##*/}" '
+                $1=="Pid:" {p++; if (NF!=2 || $2!=pid) bad=1}
+                $1=="State:" {s++; if ($2!="Z") bad=1}
+                $1=="Threads:" {t++; if (NF!=2 || $2!="1") bad=1}
+                END {exit bad || p!=1 || s!=1 || t!=1}' "$task/status"; then
+                continue
+            fi
+            fail 'unreadable namespace'
+        }
         case "$seen" in
             *" $ns "*) ;;
             *) awk -v devs="$devs " 'NF<10 || $3!~/^[0-9]+:[0-9]+$/ || index(devs," " $3 " "){bad=1} END{exit bad || !NR}' "$task/mountinfo" ||
