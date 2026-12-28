@@ -16,7 +16,8 @@ RTC_DRV_MV LEDS_GPIO CRYPTO_DEV_MARVELL_CESA PINCTRL_ARMADA_375
 GPIOLIB GPIO_MVEBU INPUT INPUT_KEYBOARD KEYBOARD_GPIO INPUT_EVDEV
 LEDS_TRIGGER_DISK LEDS_TRIGGER_DEFAULT_ON
 MSDOS_PARTITION MTD NLS_CODEPAGE_437 NLS_ISO8859_1 NLS_UTF8
-SWAP MODULES TMPFS CGROUPS FHANDLE INOTIFY_USER PACKET INET NF_TABLES_INET
+SWAP MODULES TMPFS TMPFS_POSIX_ACL TMPFS_XATTR FS_POSIX_ACL
+CGROUPS FHANDLE INOTIFY_USER PACKET INET NF_TABLES_INET
 """.split()
 
 
@@ -73,7 +74,10 @@ def check_board(path):
             raise ValueError("Expected one SATA port")
     if not re.search(r"spi-max-frequency\s*=\s*<\s*108000000\s*>\s*;", source):
         raise ValueError("Expected a 108 MHz SPI flash limit")
-    if not re.search(r"linux,code\s*=\s*<\s*KEY_RESTART\s*>\s*;", source):
+    reset = re.search(r"\bbtn-reset\s*\{([^{}]*)\}", source)
+    if not reset or not re.search(r"\bgpios\s*=\s*<\s*&gpio1\s+12\s+GPIO_ACTIVE_LOW\s*>\s*;", reset[1]):
+        raise ValueError("Expected active-low reset on GPIO 44")
+    if not re.search(r"linux,code\s*=\s*<\s*KEY_RESTART\s*>\s*;", reset[1]):
         raise ValueError("Expected the symbolic reset key")
     print(f"{path.name} passed source checks")
 
