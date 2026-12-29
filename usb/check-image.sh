@@ -91,7 +91,7 @@ case ${HDD_STANDBY-false} in
         ;;
     *) exit 2 ;;
 esac
-echo "USB standby layout verified: ${HDD_STANDBY-false}"
+echo "Verified USB layout for HDD spin-down on shutdown (enabled=${HDD_STANDBY-false})"
 # Both modes start disarmed. Only operational images install the boot check.
 debugfs -R 'cat /etc/systemd/logind.conf.d/90-wdmc2-reset.conf' check.ext4 2>/dev/null |
     grep -vE '^(#|$)' > checked/reset

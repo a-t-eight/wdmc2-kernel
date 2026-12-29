@@ -17,7 +17,7 @@ case "$HDD_STANDBY" in
     true|false) ;;
     *) echo "HDD_STANDBY must be true or false" >&2; exit 2 ;;
 esac
-echo "USB guarded HDD standby: $HDD_STANDBY"
+echo "Request HDD spin-down on shutdown = $HDD_STANDBY"
 echo "USB reset mode: $RESET_MODE"
 echo "USB root SSH password fallback: $SSH_PASSWORD_AUTH"
 parent=$1

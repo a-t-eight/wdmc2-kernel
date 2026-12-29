@@ -121,7 +121,7 @@ else
     test "$(systemctl show "$unit" -p LoadState --value)" = not-found
 fi
 test ! -e /run/wdmc2-standby
-echo "USB standby safe without WD hardware: $2"
+echo "No HDD spin-down request without WD hardware (enabled=$2)"
 ip -4 addr show dev eth0 scope global | grep -q 'inet '
 for unit in ssh sshd-keygen networking systemd-timesyncd nftables wdmc2-zram; do
     systemctl is-active --quiet "$unit.service" || { echo "$unit failed" >&2; exit 1; }

@@ -1,12 +1,12 @@
 [Unit]
-Description=Guard internal disk standby for WD USB shutdown
+Description=Request HDD spin-down on shutdown for WD USB installations
 After=local-fs.target boot.mount
 ConditionPathExists=/sys/bus/platform/drivers/sata_mv/f10a0000.sata
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-# Standby is optional. Failure to establish identity leaves the disk alone.
+# HDD spin-down is optional. A failed identity check leaves the disk alone.
 ExecStart=-/usr/lib/systemd/system-shutdown/wdmc2-standby --remember
 ExecStop=-/usr/lib/systemd/system-shutdown/wdmc2-standby --prepare
 TimeoutSec=20s

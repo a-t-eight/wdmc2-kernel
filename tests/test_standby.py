@@ -41,7 +41,7 @@ GUARD = r"""
 [ "$(readlink -e "$flag")" = "$flag" ] || exit 92
 """
 if SOURCE.count("\ncd /\n") != 1 or SOURCE.count(WRITE) != 1:
-    raise RuntimeError("Cannot isolate standby helper")
+    raise RuntimeError("Cannot isolate the HDD spin-down helper")
 SCRIPT = SOURCE.replace("\ncd /\n", SHIMS).replace(WRITE, GUARD + WRITE)
 
 

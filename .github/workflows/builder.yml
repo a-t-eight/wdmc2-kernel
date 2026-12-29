@@ -23,7 +23,7 @@ on:
         type: boolean
         default: false
       hdd_standby:
-        description: Request guarded standby for an unused internal HDD on USB power-off or halt
+        description: Request HDD spin-down on shutdown (USB only, unused internal SATA drive)
         type: boolean
         default: false
       compare:

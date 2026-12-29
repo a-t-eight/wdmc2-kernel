@@ -54,20 +54,25 @@ turn while DC is connected. The hook sends no disk commands. Do not rely on
 the LED alone to decide when to remove power. A normal boot restores the
 running LED triggers. The ARM test VM has no physical WD LEDs.
 
-## Optional standby for an unused internal HDD
+<a id="optional-standby-for-an-unused-internal-hdd"></a>
 
-Leave **hdd_standby** unchecked (the default) to omit the standby helper and
-service. To test automatic standby, select **usb** and **hdd_standby** in the
-manual workflow, or set `HDD_STANDBY=true` for `tests/build-usb.sh`. This is
-independent of reset and SSH options. The value is recorded in
-`hdd-standby.txt` and covered by `SHA256SUMS`. It is a shutdown policy,
-not an idle timer. It does not install Debian on the HDD.
+## HDD spin-down on shutdown
 
-Only enable this on a USB installation with one unused, rotational internal
-SATA disk. The selected disk is the one on the board's SATA controller at
-each boot. There is no fixed drive letter, model, capacity, partition count,
-kernel release or per-device identifier in the image. Replacing the disk
-between boots changes the candidate. Turn the option off before repurposing it.
+**Off by default.** Enable this only when Debian runs from USB and the
+single internal SATA hard drive is unused. On power-off or halt, the helper
+asks Linux to stop the disk motor. The drive can remain powered after the
+Debian session ends. This option leaves idle timers and system sleep unchanged.
+
+The helper identifies the internal disk at each boot. A replacement drive
+can become the target even if it has never been used by Debian. Keep this
+option off for a data disk or HDD root. Disable it before replacing the disk
+or putting it into service.
+
+To opt in, select **usb** and **Request HDD spin-down on shutdown**
+(`hdd_standby`) in the manual workflow, or set `HDD_STANDBY=true` for
+`tests/build-usb.sh`. The option is independent of reset and SSH settings.
+The build records the choice in `hdd-standby.txt`, covered by `SHA256SUMS`.
+The existing names refer to the disk's ATA standby state.
 
 1. After the local mounts, `wdmc2-standby.service` records a digest of the board's
    disk and USB identities in private RAM. It checks the USB root, read-only
@@ -79,14 +84,17 @@ between boots changes the candidate. Turn the option off before repurposing it.
 3. At late power-off or halt, the hook requires the matching PID 1 action,
    read-only USB root, unmounted boot partition and no swap. It rechecks
    identity, counters and consumers. It sets only the volatile SCSI
-   `manage_system_start_stop` flag, leaving cache sync and standby to Linux.
-   It skips reboot and kexec. No raw disk or controller command is issued.
+   `manage_system_start_stop` flag, leaving cache sync and spin-down to Linux.
+   It skips reboot and kexec. The helper issues no raw disk commands.
 
 The checks are snapshots. Missing metadata or a failed check may leave the
-disk spinning. The LED hook is independent. The front LED cannot confirm
-standby. The helper never controls the power supply. Do not use it on an HDD
-root or with a data disk in service. Hardware testing of this automatic mode
-is still pending.
+disk spinning. The independent LED hook cannot confirm that the motor stopped.
+The helper never controls the power supply.
+
+On one Gen 2 running Linux 7.3.11 from USB, the drive audibly slowed to
+silence during automatic shutdown while DC remained connected. The next
+cold boot succeeded. This observation does not verify a cache flush or
+power removal. Physical testing of this option on 6.12.123 remains pending.
 
 Inspect the unit with `journalctl -b -u wdmc2-standby`. Its active state alone
 does not prove the guard passed. Run the installed helper with `--check`
