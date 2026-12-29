@@ -7,7 +7,9 @@ The manual kernel workflow builds Linux 6.12.123 (primary) and 7.3.11
 checks. [Build and provision USB images](docs/USB.md) with the manual `usb`
 option. Both reset gestures are ignored by default. The optional
 [operational mode](docs/USB.md#rear-reset-button) enables a guarded five-second
-reboot hold. Generic images require an operator public key before use.
+reboot hold. [HDD spin-down on shutdown](docs/USB.md#hdd-spin-down-on-shutdown)
+is optional for USB installations with an unused internal disk.
+Generic images require an operator public key before use.
 The kernel-only archives retain the historical ramdisk and can try internal
 partitions. Keep those archives out of USB installations.
 

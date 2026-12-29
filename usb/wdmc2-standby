@@ -9,7 +9,7 @@ base=${PWD%/}
 permit=run/wdmc2-standby
 hook=usr/lib/systemd/system-shutdown/wdmc2-standby
 pid1=/usr/lib/systemd/systemd
-fail() { echo "wdmc2 standby skipped: $*" >&2; exit 1; }
+fail() { echo "wdmc2 skipped HDD spin-down ($*)" >&2; exit 1; }
 same() { [ "$1" = "$2" ] || fail "$3"; }
 digest() {
     hash=$(sha256sum "$1") || fail "cannot hash $1"
@@ -209,7 +209,7 @@ consumers
 snapshot
 same "$record $counters" "$first" 'device or I/O changed'
 if [ "$action" = --check ]; then
-    echo 'Read-only standby checks passed'
+    echo 'Read-only HDD spin-down checks passed'
     exit 0
 fi
 
@@ -219,7 +219,7 @@ if [ "$action" = --prepare ]; then
     issued=$(seconds)
     set -C
     printf '%s\n%s\n' "$issued" "$identity $counters" > "$permit/ticket"
-    echo 'Standby checks passed before unmount'
+    echo 'HDD spin-down checks passed before unmount'
     exit 0
 fi
 IFS= read -r issued < "$permit/ticket"
@@ -228,7 +228,7 @@ now=$(seconds)
 [ "$issued" -le "$now" ] && [ "$((now-issued))" -lt 180 ] || fail expired
 expected=$(printf '%s\n%s\n' "$issued" "$identity $counters" | sha256sum)
 same "$(digest "$permit/ticket")" "${expected%% *}" 'permit mismatch'
-# Sole disk policy write. The kernel decides if and when to send standby.
+# Sole disk policy write. The kernel decides if and when to request HDD spin-down.
 printf '1\n' > "$flag"
 same "$(cat "$flag")" 1 'attribute readback'
 echo 'Kernel system start/stop enabled for this shutdown. Spindle state unknown.'
